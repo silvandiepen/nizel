@@ -8,24 +8,29 @@ pub fn render(src: [u8], mut dst: [u8]) -> u32 {
     let n = html.len()
     if n <= dst.len {
         let bytes = html.view_of()
-        for i in 0..n { dst[i] = bytes[i] }
+        let _ = std.slice.copy_bytes(mut dst, bytes)
     }
     n.to_u32()
 }
 
 pub fn convert(src: [u8]) -> std.bytes.Bytes {
-    let parser = md.EventStream.new(.Gfm)
-    let out = std.bytes.Bytes.with_capacity(src.len + src.len / 2 + 128)
+    let out = std.bytes.Bytes.with_capacity(src.len * 2 + 128)
     let ids = Map.new<str, u64>()
-    parser.feed(src, |batch, mut ctx| { blocks(batch, mut ctx, mut ids, mut out) })
-    parser.finish(|batch, mut ctx| { blocks(batch, mut ctx, mut ids, mut out) })
+    document(src, 0, mut ids, mut out)
     out
 }
 
 /// Match Nizel's four escapes. Raw Markdown HTML never becomes executable markup.
 priv fn escape(text: [u8], mut out: std.bytes.Bytes) {
     let start: u64 = 0
-    for i in 0..text.len {
+    let i: u64 = 0
+    while i < text.len {
+        if i+16 <= text.len {
+            let v = std.simd.u8x16.load(text, i)
+            let hits = ((v == 38u8) | (v == 60u8) | (v == 62u8) | (v == 34u8) | (v == 0u8)).bitmask().to_u64()
+            if hits == 0 { i += 16; continue }
+            i += hits.trailing_zeros()
+        }
         let b = text[i]
         if b == '&' || b == '<' || b == '>' || b == '"' || b == 0u8 {
             out.push_bytes(text[start..i])
@@ -38,6 +43,7 @@ priv fn escape(text: [u8], mut out: std.bytes.Bytes) {
             }
             start = i + 1
         }
+        i += 1
     }
     out.push_bytes(text[start..text.len])
 }
@@ -118,7 +124,7 @@ priv fn inline_event(event: md.Inline, mut images: u64, mut title_buf: std.bytes
         }
         .EndLink => out.push_str("</a>"),
         .Autolink { kind, text, safe } => {
-            if kind is .Www || !safe { escape(text, mut out) }
+            if kind is .Www || (!safe && !(kind is .Uri && inert_scheme(text))) { escape(text, mut out) }
             else {
                 out.push_str("<a href=\"")
                 if kind is .Email { out.push_str("mailto:") }
@@ -141,6 +147,7 @@ priv fn inline_event(event: md.Inline, mut images: u64, mut title_buf: std.bytes
 }
 
 priv fn inline_html(text: [u8], mut ctx: md.Inlines, mut out: std.bytes.Bytes) {
+    if simple_inline(text, mut out) { return }
     let images: u64 = 0
     let title_buf = std.bytes.Bytes.new()
     ctx.parse(text, |ev| { inline_event(ev, mut images, mut title_buf, mut out) })
@@ -148,6 +155,9 @@ priv fn inline_html(text: [u8], mut ctx: md.Inlines, mut out: std.bytes.Bytes) {
 
 /// Fold the Latin ranges supported by @sil/case before finding word boundaries.
 priv fn heading_id(raw: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) {
+    let ascii = true
+    for byte in raw { if byte >= 128u8 { ascii = false; break } }
+    if ascii { ascii_id(raw, mut ids, mut out); return }
     let folded = std.bytes.Bytes.with_capacity(raw.len)
     let pos: u64 = 0
     while pos < raw.len {
@@ -163,8 +173,11 @@ priv fn heading_id(raw: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) 
             folded.push_byte(latin(key))
         }
     }
-    let text = folded.view_of()
-    let slug = std.bytes.Bytes.new()
+    ascii_id(folded.view_of(), mut ids, mut out)
+}
+
+priv fn ascii_id(text: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) {
+    let slug = std.bytes.Bytes.with_capacity(text.len + 8)
     let gap = false
     let lower = false
     for i in 0..text.len {
@@ -189,14 +202,18 @@ priv fn heading_id(raw: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) 
 }
 
 priv fn cell_html(content: [u8], head: bool, align: md.Align, mut ctx: md.Inlines, mut out: std.bytes.Bytes) {
-    out.push_str(if head { "<th" } else { "<td" })
-    match align {
-        .None => (),
-        .Left => attribute("align", b"left", mut out),
-        .Right => attribute("align", b"right", mut out),
-        .Center => attribute("align", b"center", mut out),
+    if align is .None {
+        out.push_str(if head { "<th>" } else { "<td>" })
+    } else {
+        out.push_str(if head { "<th" } else { "<td" })
+        match align {
+            .None => (),
+            .Left => out.push_str(" align=\"left\""),
+            .Right => out.push_str(" align=\"right\""),
+            .Center => out.push_str(" align=\"center\""),
+        }
+        out.push_byte('>')
     }
-    out.push_byte('>')
     inline_html(content, mut ctx, mut out)
     out.push_str(if head { "</th>" } else { "</td>" })
 }
@@ -248,23 +265,16 @@ priv fn code_html(info: [u8], text: [u8], mut out: std.bytes.Bytes) {
     while end < info.len && info[end] > 32u8 { end += 1 }
     if start < end {
         out.push_str(" class=\"language-")
-        let decoded = std.bytes.Bytes.new()
-        html.decode_entities_into(info[start..end], .Attribute, mut decoded)
-        let lang = decoded.view_of()
-        let at: u64 = 0
-        for i in 0..lang.len {
-            if lang[i] == 92u8 && i >= at && i+1 < lang.len {
-                let c = lang[i+1]
-                if (c >= 33 && c <= 47) || (c >= 58 && c <= 64) || (c >= 91 && c <= 96) || (c >= 123 && c <= 126) {
-                    escape(lang[at..i], mut out)
-                    escape(lang[i+1..i+2], mut out)
-                    at = i + 2
-                }
-            }
+        let lang = info[start..end]
+        if std.bytes.find_byte2(lang, 0, lang.len, 92u8, 38u8) == lang.len {
+            escape(lang, mut out)
+        } else {
+            let decoded = md.nizel_language(lang)
+            escape(decoded.view_of(), mut out)
         }
-        escape(lang[at..lang.len], mut out)
         out.push_byte('"')
     }
+    // Filename precedes line numbers in the serialized element.
     let pos = end
     while pos + 9 < info.len {
         if std.bytes.eq(info[pos..pos+9], b"filename=") {
@@ -279,6 +289,7 @@ priv fn code_html(info: [u8], text: [u8], mut out: std.bytes.Bytes) {
         }
         pos += 1
     }
+    highlights(info, mut out)
     out.push_byte('>')
     escape(text, mut out)
     out.push_str("</code></pre>")
@@ -311,17 +322,21 @@ priv fn blocks(batch: md.Batch, mut ctx: md.Inlines, mut ids: Map<str, u64>, mut
                 out.push_str("<h"); out.push_u64(level)
                 if content.len > 0 {
                     out.push_str(" id=\"")
-                    let plain = std.bytes.Bytes.new()
-                    ctx.parse(content, |ev| {
-                        match ev {
-                            .Text { text: t } => plain.push_bytes(t),
-                            .Code { text: t } => plain.push_bytes(t),
-                            .Autolink { text: t, .. } => plain.push_bytes(t),
-                            .Break { .. } => plain.push_byte(' '),
-                            _ => (),
-                        }
-                    })
-                    heading_id(plain.view_of(), mut ids, mut out)
+                    if simple_text(content) { heading_id(content, mut ids, mut out) }
+                    else {
+                        let plain = std.bytes.Bytes.new()
+                        ctx.parse(content, |ev| {
+                            match ev {
+                                .Text { text: t } => plain.push_bytes(t),
+                                .Html { text: t } => plain.push_bytes(t),
+                                .Code { text: t } => plain.push_bytes(t),
+                                .Autolink { text: t, .. } => plain.push_bytes(t),
+                                .Break { .. } => plain.push_byte(' '),
+                                _ => (),
+                            }
+                        })
+                        heading_id(plain.view_of(), mut ids, mut out)
+                    }
                     out.push_byte('"')
                 }
                 out.push_byte('>')
@@ -391,4 +406,13 @@ priv fn blocks(batch: md.Batch, mut ctx: md.Inlines, mut ids: Map<str, u64>, mut
             }
         }
     }
+}
+
+/// An angle autolink has already passed the parser's URI grammar. Keep script,
+/// local file and embedded content schemes out of generated links.
+priv fn inert_scheme(text: [u8]) -> bool {
+    let end = std.bytes.find_byte(text, 0, text.len, ':')
+    if end == text.len { return false }
+    let scheme = std.text.ascii_lower_str(std.text.from_utf8_lossy(text[0..end]))
+    scheme != "javascript" && scheme != "vbscript" && scheme != "data" && scheme != "file" && scheme != "blob"
 }

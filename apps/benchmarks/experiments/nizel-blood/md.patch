@@ -1,0 +1,180 @@
+--- a/md/autolink.blood
++++ b/md/autolink.blood
+@@ -176,5 +176,5 @@
+ @inline(always)
+ priv fn auto_boundary(b: u8) -> bool {
+-    ascii_whitespace(b) || b == '*' || b == '_' || b == '~' || b == '('
++    ascii_whitespace(b) || b == '<' || b == '*' || b == '_' || b == '~' || b == '('
+ }
+
+@@ -185,5 +185,4 @@
+     let st = if n >= 5 && inl_ci_prefix_b(s[colon - 5..colon], "https") { colon - 5 }
+         else if n >= 4 && inl_ci_prefix_b(s[colon - 4..colon], "http") { colon - 4 }
+-        else if n >= 3 && inl_ci_prefix_b(s[colon - 3..colon], "ftp") { colon - 3 }
+         else { return .None }
+     if st > 0 && !auto_boundary(s[st - 1]) && s[st - 1] != '"' && s[st - 1] != '\'' { return .None }
+@@ -308,5 +307,8 @@
+         if s[t] == '@' {
+             let hit = auto_email_at(s, t, from)
+-            if auto_is_some(hit) { return hit }
++            if auto_is_some(hit) {
++                let end = auto_end(hit)
++                if end >= 3 && std.text.is_ascii_alpha(s[end-1]) && std.text.is_ascii_alpha(s[end-2]) { return hit }
++            }
+             continue
+         }
+@@ -358,26 +360,11 @@
+     if kind is .Email | .Address { return head }
+     let head_en = auto_end(head)
+-    let open: u64 = 0
+-    let close: u64 = 0
+     let end = head_en
+-    while end < s.len && !ascii_whitespace(s[end]) && s[end] != '<' {
+-        if s[end] == '(' { open += 1 }
+-        if s[end] == ')' { close += 1 }
++    while end < s.len && !ascii_whitespace(s[end]) && s[end] != '<' && s[end] != '>' {
+         end += 1
+     }
+     while end > head_en {
+         match s[end - 1] {
+-            '?' | '!' | '.' | ',' | ':' | '*' | '_' | '~' | '"' | '\'' => { end -= 1 }
+-            ')' => {
+-                if close <= open { break }
+-                close -= 1
+-                end -= 1
+-            }
+-            ';' => {
+-                let k = end - 1
+-                while k > head_en && std.text.is_ascii_alnum(s[k - 1]) { k -= 1 }
+-                if k == head_en || k == end - 1 || s[k - 1] != '&' { break }
+-                end = k - 1
+-            }
++            '?' | '!' | '.' | ',' | ':' | ';' | ')' => { end -= 1 }
+             _ => break,
+         }
+--- a/md/block.blood
++++ b/md/block.blood
+@@ -442,5 +442,5 @@
+     let right: bool = en > st && s[en - 1u64] == ':'
+     if right { en = en - 1u64 }
+-    if en <= st { return .None }
++    if en < st + 3 { return .None }
+     for i in st..en { if s[i] != '-' { return .None } }
+     .Some(if left && right { Align.Center } else if right { Align.Right } else if left { Align.Left } else { Align.None })
+--- a/md/inline.blood
++++ b/md/inline.blood
+@@ -335,5 +335,14 @@
+             match lazy_find_tick_in(mut ticks, sb, i, n) {
+                 .Some(end) => {
+-                    tr_flush(mut tr, mut sc.toks); sc.toks.push(Tok.Code { st: i + n, en: end }); i = end + n
++                    // Nizel scans balanced inline destinations before code spans.
++                    let inner = sb[i+n..end]
++                    if std.bytes.find_byte(inner, 0, inner.len, '[') < inner.len &&
++                        std.bytes.find(inner, 0, inner.len, "](") < inner.len &&
++                        std.bytes.find_byte(inner, 0, inner.len, ')') < inner.len {
++                        tr_push_src(mut tr, mut sc.pool, sb, i, i+n)
++                        i += n
++                    } else {
++                        tr_flush(mut tr, mut sc.toks); sc.toks.push(Tok.Code { st: i + n, en: end }); i = end + n
++                    }
+                 }
+                 .None => { tr_push_src(mut tr, mut sc.pool, sb, i, i + n); i = i + n }
+@@ -344,5 +353,5 @@
+             // renderer consumes pairs from longer runs. CommonMark has no strike.
+             if b == '~' && (sc.flavor is .CommonMark ||
+-                (sc.flavor is .Gfm && n > 2) || (sc.flavor is .Document && n < 2)) {
++                (sc.flavor is .Gfm && n != 2) || (sc.flavor is .Document && n < 2)) {
+                 tr_push_src(mut tr, mut sc.pool, sb, i, i + n)
+                 i += n
+@@ -407,7 +416,13 @@
+                 i = auto_end(aspan) + 1
+             } else if raw_inline_end(sb, i, mut raw) is .Some(end) {
+-                tr_flush(mut tr, mut sc.toks)
+-                sc.toks.push(.Html { st: i, en: end })
+-                i = end
++                // In safe mode Nizel resolves emphasis across escaped HTML text.
++                if sc.delims.len() > 0 && std.bytes.find_byte2(sb, i, end, '*', '_') < end {
++                    tr_push_src(mut tr, mut sc.pool, sb, i, i + 1)
++                    i += 1
++                } else {
++                    tr_flush(mut tr, mut sc.toks)
++                    sc.toks.push(.Html { st: i, en: end })
++                    i = end
++                }
+             } else {
+                 tr_push_src(mut tr, mut sc.pool, sb, i, i + 1)
+--- a/md/reference.blood
++++ b/md/reference.blood
+@@ -128,4 +128,6 @@
+             let .Some(record) = ref_lookup(refs, s, after, last) else { return .None }
+             return .Some((record, last + 1))
++        } else if std.bytes.find_byte(s, after+1, s.len, ']') < s.len {
++            return .None
+         }
+     }
+--- a/md/scan.blood
++++ b/md/scan.blood
+@@ -94,4 +94,5 @@
+     priv separated: bool
+     priv first_line: bool = true
++    priv ref_fence: u64 = 0
+     priv track_offsets: bool = false
+     priv line_start: u64 = 0u64
+@@ -319,6 +320,4 @@
+             return .Fence { fence: f }
+         }
+-    } else if b == '<' {
+-        if raw_block_start(s[at..s.len], !(context is .Block)) is .Some(kind) { return .Raw { kind } }
+     } else if b == '*' || b == '-' || b == '_' || b == '+' || std.text.is_ascii_digit(b) {
+         if (b == '*' || b == '-' || b == '_') && thematic(s, at, mut ruled_out) { return .Rule }
+@@ -499,5 +498,5 @@
+ priv fn finish_para(mut p: Blocks, end: u64, level: u64, mut refs: RefBook) -> bool {
+     let st = p.start
+-    if st + 2u64 < end && out_byte_at(p.text, st) == '[' {
++    if p.ref_fence == 0 && st + 2u64 < end && out_byte_at(p.text, st) == '[' {
+         let tv = out_view_range(p.text, st, end)
+         let cb: u64 = std.bytes.find_byte(tv, 1u64, tv.len, ']')
+@@ -585,5 +584,8 @@
+         }
+         push_event_src(mut p, .EndItem, close_end, close_end)
+-        if p.separated { loosen(mut p, list) }
++        if p.separated {
++            loosen(mut p, list)
++            if last > 0 && p.path[last-1] is .Item { list: parent, .. } { loosen(mut p, parent) }
++        }
+         item = p.events.len()
+     }
+@@ -743,5 +745,5 @@
+     if std.bytes.find_byte(header, 0, header.len, '|') == header.len { return false }
+     split_row_spans(header, 0, header.len, mut sc.rspans)
+-    if sc.rspans.len() == 1 && !has_unescaped_pipe_b(header, 0, header.len) { return false }
++    if sc.rspans.len() < 2 { return false }
+     split_row_spans(line, 0, line.len, mut sc.dspans)
+     if sc.rspans.len() != sc.dspans.len() { return false }
+@@ -838,4 +840,19 @@
+         opening(s, pos, first, context, mut ruled_out)
+     }
++    // Nizel tests ATX and underscore interruptions on the original paragraph line.
++    if para && full && ((at > pos.at && open is .Heading { .. }) || (s[at] == '_' && open is .Rule)) {
++        open = .Text
++    }
++    // The reference pass treats even an invalid backtick info string as a fence.
++    // Block parsing still interrupts the paragraph and reads the invalid line as text.
++    if full && matched == 0 && at < 4 && s[at] == 96u8 {
++        let count = run_len_b(s, at, s.len, 96u8)
++        if count >= 3 && open is .Text {
++            if p.ref_fence == 0 { p.ref_fence = count }
++            if para { close_leaf(mut p, mut sc.inl.refs); para = false }
++        } else if p.ref_fence > 0 && count >= p.ref_fence && blank_between_b(s, at+count, s.len) {
++            p.ref_fence = 0
++        }
++    }
+     if para && open is .Text {
+         let last = out_len(p.text)
+@@ -846,5 +863,5 @@
+     }
+     if full && p.leaf is .Table { .. } && open is .Text {
+-        if p.flavor is .Gfm || has_unescaped_pipe_b(s, at, s.len) {
++        if std.bytes.find_byte(s, at, s.len, '|') < s.len {
+             append_line(mut p, s, first)
+             if p.track_offsets {

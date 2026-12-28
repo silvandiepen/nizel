@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
-import { tests } from 'commonmark-spec';
+import { fixtures, spec } from './corpus.mjs';
 import { useNizel } from 'nizel';
 import { createNizelFactory } from '../../../../packages/nizel/dist/use-nizel.js';
 import { renderWasm } from '../../../../packages/nizel/dist/wasm/backend.js';
@@ -16,17 +16,6 @@ const median = ns => [...ns].sort((a, b) => a - b)[Math.floor(ns.length / 2)];
 const round = n => Number(n.toFixed(3));
 const native = process.argv.includes('--native');
 const verify = process.argv.includes('--verify');
-const spec = {
-  commonmark: tests.map(t => ({ id: t.number, source: t.markdown.replaceAll('→', '\t') })),
-  gfm: JSON.parse(read('../../../../packages/nizel/test/fixtures/gfm-spec.json'))
-    .map(t => ({ id: t.example, source: t.markdown })),
-};
-const names = [
-  'small', 'code-heavy', 'readme', 'gfm', 'large', 'commonmark', 'kitchen-sink',
-  'realistic/ai-review', 'realistic/nested-lists', 'realistic/tables',
-  'realistic/readmes', 'realistic/tier1-subset', 'realistic/documentation',
-];
-const fixtures = names.map(name => ({ name, source: read('../../fixtures/' + name + '.md').toString() }));
 const bytes = read('nizel.wasm');
 const js = useNizel();
 const blood = createBloodBackend(bytes);
@@ -63,12 +52,15 @@ try {
 }
 assert.ok(rustMemory);
 for (const [name, data] of Object.entries(spec)) {
+  const before = blood.stats.rendered;
   const mismatches = [];
   for (const { id, source } of data) {
     const expected = await js.html(source);
     assert.equal(await rust.html(source), expected, 'Rust mismatch ' + name + ' ' + id);
     if (await engines.blood.html(source) !== expected) mismatches.push(id);
   }
+  assert.equal(blood.stats.rendered - before, data.length, name + ' bypassed Blood');
+  assert.deepEqual(mismatches, [], name + ' must match Nizel byte for byte');
   results.parity[name] = { total: data.length, identical: data.length - mismatches.length, mismatches };
   console.log(name, results.parity[name].identical, '/', data.length);
 }
@@ -123,8 +115,10 @@ function nativeSample(prepared, output) {
 }
 
 for (const { name, source } of fixtures) {
+  const before = blood.stats.rendered;
   const output = {};
   for (const [k, engine] of Object.entries(engines)) output[k] = await engine.html(source);
+  assert.equal(blood.stats.rendered - before, 1, name + ' bypassed Blood');
   assert.equal(output.js, output.rust, name);
   const row = { name, bytes: Buffer.byteLength(source), identical: output.js === output.blood };
   if (!row.identical) {
@@ -132,13 +126,12 @@ for (const { name, source } of fixtures) {
     while (output.js[i] === output.blood[i]) i++;
     row.firstDifference = { offset: i, js: output.js.slice(i, i + 48), blood: output.blood.slice(i, i + 48) };
   }
-  if (!verify) {
-    row.timings = await timed(source, output);
-    if (native) {
-      // Use the exact bytes given to the backends after Nizel frontmatter and templates.
-      const prepared = await createNizelFactory(src => src)().html(source);
-      row.nativeCpuUs = nativeSample(prepared, output);
-    }
+  assert.ok(row.identical, name + ' differs ' + JSON.stringify(row.firstDifference));
+  if (!verify) row.timings = await timed(source, output);
+  if (native) {
+    // Use the exact bytes given to the backends after Nizel frontmatter and templates.
+    const prepared = await createNizelFactory(src => src)().html(source);
+    row.nativeCpuUs = nativeSample(prepared, output);
   }
   console.log(name, row.identical ? 'exact' : 'different', row.timings && Object.values(row.timings).map(t => t.wallUs), row.nativeCpuUs);
   results.fixtures.push(row);
@@ -148,10 +141,4 @@ results.wasm.rust.linearBytes = rustMemory.buffer.byteLength;
 results.wasm.blood.linearBytes = blood.memory.buffer.byteLength;
 results.blood = blood.stats;
 console.log(results.wasm, results.blood);
-if (verify) {
-  const previous = JSON.parse(read('results.json'));
-  assert.deepEqual(results.parity, previous.parity);
-  assert.deepEqual(results.fixtures, previous.fixtures.map(({ timings, nativeCpuUs, ...row }) => row));
-} else {
-  writeFileSync(here('local.json'), JSON.stringify(results, null, 2) + '\n');
-}
+if (!verify) writeFileSync(here('local.json'), JSON.stringify(results, null, 2) + '\n');

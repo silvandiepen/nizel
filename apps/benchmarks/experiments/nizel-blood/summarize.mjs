@@ -31,11 +31,13 @@ const fixtures = first.fixtures.map((row, i) => {
   }
   return { ...outcome(row), timings, nativeCpuUs };
 });
-const exact = fixtures.filter(f => f.identical);
+assert.equal(fixtures.length, 13);
+assert.ok(fixtures.every(f => f.identical), 'Refusing to summarize differing output');
+for (const group of Object.values(first.parity)) assert.equal(group.identical, group.total);
 const ratios = {
-  jsOverBloodWall: exact.map(f => f.timings.js.wallUs / f.timings.blood.wallUs),
-  bloodOverRustWall: exact.map(f => f.timings.blood.wallUs / f.timings.rust.wallUs),
-  bloodOverRustNative: exact.map(f => f.nativeCpuUs.blood / f.nativeCpuUs.rust),
+  jsOverBloodWall: fixtures.map(f => f.timings.js.wallUs / f.timings.blood.wallUs),
+  bloodOverRustWall: fixtures.map(f => f.timings.blood.wallUs / f.timings.rust.wallUs),
+  bloodOverRustNative: fixtures.map(f => f.nativeCpuUs.blood / f.nativeCpuUs.rust),
 };
 const summary = Object.fromEntries(Object.entries(ratios).map(([k, series]) =>
   [k, { median: Number(median(series).toFixed(3)), belowOne: series.filter(x => x < 1).length, count: series.length }]));

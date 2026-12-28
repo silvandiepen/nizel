@@ -1,0 +1,189 @@
+namespace nizel
+
+/// ASCII punctuation that needs inline parsing. Quotes and angle brackets
+/// only need escaping when no Markdown delimiter occurs.
+priv fn syntax(b: u8) -> bool {
+    match b {
+        0u8 | 10u8 | 13u8 | 92u8 | 96u8 | '*' | '_' | '~' | '[' | ']' | '&' | '@' | ':' => true,
+        _ => false,
+    }
+}
+
+priv fn simple_text(s: [u8]) -> bool {
+    for b in s { if syntax(b) || b == '<' { return false } }
+    true
+}
+
+/// Plain text and unambiguous code spans bypass token construction. Roll back
+/// before delegating anything more complex to the same Blood inline parser.
+priv fn simple_inline(text: [u8], mut out: std.bytes.Bytes) -> bool {
+    let mark = out.len()
+    let at: u64 = 0
+    let start: u64 = 0
+    let escaped = false
+    while at < text.len {
+        let b = text[at]
+        if !syntax(b) {
+            if b == '"' || b == '<' || b == '>' { escaped = true }
+            at += 1
+            continue
+        }
+        if b == 96u8 {
+            let end = std.bytes.find_byte(text, at+1, text.len, 96u8)
+            if escaped || end == text.len || end == at+1 || (end+1 < text.len && text[end+1] == 96u8) ||
+                text[at+1] == ' ' || text[end-1] == ' ' || std.bytes.find_byte2(text, at+1, end, 10u8, 91u8) < end {
+                out.truncate(mark)
+                return false
+            }
+            escape(text[start..at], mut out)
+            out.push_str("<code>")
+            escape(text[at+1..end], mut out)
+            out.push_str("</code>")
+            start = end + 1
+            at = start
+            escaped = false
+            continue
+        }
+        if b == ':' && (at+1 == text.len || text[at+1] == ' ') {
+            at += 1
+            continue
+        }
+        if !escaped && (at == 0 || text[at-1] == ' ') {
+            if b == '*' {
+                let width: u64 = if at+1 < text.len && text[at+1] == '*' { 2 } else { 1 }
+                let inner = at+width
+                let end = std.bytes.find_byte(text, inner, text.len, '*')
+                let after = end+width
+                if end > inner && after <= text.len && text[after-1] == '*' &&
+                    std.text.is_ascii_alnum(text[inner]) && std.text.is_ascii_alnum(text[end-1]) &&
+                    (after == text.len || text[after] == ' ' || text[after] == ',' || text[after] == '.') &&
+                    simple_text(text[inner..end]) {
+                    escape(text[start..at], mut out)
+                    out.push_str(if width == 2 { "<strong>" } else { "<em>" })
+                    escape(text[inner..end], mut out)
+                    out.push_str(if width == 2 { "</strong>" } else { "</em>" })
+                    start = after
+                    at = start
+                    continue
+                }
+            } else if b == '[' {
+                let close = std.bytes.find_byte(text, at+1, text.len, ']')
+                if close > at+1 && close+2 < text.len && text[close+1] == '(' && simple_text(text[at+1..close]) {
+                    let end = std.bytes.find_byte(text, close+2, text.len, ')')
+                    if end < text.len && simple_destination(text[close+2..end]) {
+                        escape(text[start..at], mut out)
+                        out.push_str("<a href=\"")
+                        out.push_bytes(text[close+2..end])
+                        out.push_str("\">")
+                        escape(text[at+1..close], mut out)
+                        out.push_str("</a>")
+                        start = end+1
+                        at = start
+                        continue
+                    }
+                }
+            }
+        }
+        out.truncate(mark)
+        return false
+    }
+    if escaped { escape(text[start..text.len], mut out) }
+    else { out.push_bytes(text[start..text.len]) }
+    true
+}
+
+/// Restricted to paths and HTTPS URLs requiring no escaping or decoding.
+priv fn simple_destination(dest: [u8]) -> bool {
+    if dest.len == 0 { return false }
+    let i: u64 = 0
+    if dest[0] != '/' {
+        if dest.len <= 8 || !std.bytes.eq(dest[0..8], b"https://") { return false }
+        i = 8
+    }
+    while i < dest.len {
+        let b = dest[i]
+        if !std.text.is_ascii_alnum(b) && b != '/' && b != '.' && b != '-' && b != '_' && b != '#' { return false }
+        i += 1
+    }
+    true
+}
+
+/// A tight list must end here. Any continuation after a blank line could
+/// make the entire list loose, so leave those cases to the block parser.
+priv fn direct_list(src: [u8], start: u64, mut out: std.bytes.Bytes) -> u64 {
+    let pos = start
+    out.push_str("<ul>\n")
+    while pos < src.len && src[pos] == '-' {
+        if pos+2 >= src.len || src[pos+1] != ' ' || !std.text.is_ascii_alpha(src[pos+2]) { return start }
+        let end = std.bytes.find_byte(src, pos+2, src.len, 10u8)
+        if src[end-1] <= 32u8 { return start }
+        out.push_str("<li>")
+        if !simple_inline(src[pos+2..end], mut out) { return start }
+        out.push_str("</li>\n")
+        pos = if end == src.len { end } else { end+1 }
+    }
+    if pos < src.len {
+        if src[pos] != 10u8 { return start }
+        while pos < src.len && src[pos] == 10u8 { pos += 1 }
+        if pos < src.len && !std.text.is_ascii_alpha(src[pos]) && src[pos] != '#' && src[pos] != 96u8 { return start }
+    }
+    out.push_str("</ul>")
+    pos
+}
+
+/// Write complete, independent top-level blocks directly. The first ambiguous
+/// block and all following input stay together for the full Markdown scanner.
+/// In particular, never split a paragraph from a possible setext underline.
+priv fn direct_blocks(src: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) -> u64 {
+    let pos: u64 = 0
+    while pos < src.len {
+        let b = src[pos]
+        if b == 10u8 { pos += 1; continue }
+        let end = std.bytes.find_byte(src, pos, src.len, 10u8)
+        let next = if end < src.len { end+1 } else { end }
+        let mark = out.len()
+        if mark > 0 { out.push_byte(10u8) }
+        if b == '#' {
+            let i = pos+1
+            while i < end && src[i] == '#' { i += 1 }
+            if i-pos <= 6 && i+1 < end && src[i] == ' ' && src[i+1] > 32u8 && src[end-1] > 32u8 && src[end-1] != '#' {
+                let title = src[i+1..end]
+                if simple_text(title) {
+                    out.push_str("<h"); out.push_u64(i-pos); out.push_str(" id=\"")
+                    heading_id(title, mut ids, mut out)
+                    out.push_str("\">")
+                    escape(title, mut out)
+                    out.push_str("</h"); out.push_u64(i-pos); out.push_byte('>')
+                    pos = next
+                    continue
+                }
+            }
+        } else if std.text.is_ascii_alpha(b) && src[end-1] > 32u8 && (next == src.len || src[next] == 10u8) {
+            out.push_str("<p>")
+            if simple_inline(src[pos..end], mut out) {
+                out.push_str("</p>")
+                pos = next
+                continue
+            }
+        } else if b == '-' {
+            let after = direct_list(src, pos, mut out)
+            if after > pos { pos = after; continue }
+        } else if b == 96u8 && pos+3 <= end && src[pos+1] == b && src[pos+2] == b &&
+            std.bytes.find_byte(src, pos+3, end, b) == end {
+            // Only accept an exact closer. Defer indented or longer runs.
+            let tick = std.bytes.find_byte(src, next, src.len, b)
+            while tick < src.len && (tick+2 >= src.len || src[tick+1] != b || src[tick+2] != b) {
+                tick = std.bytes.find_byte(src, tick+1, src.len, b)
+            }
+            if tick+3 <= src.len && src[tick-1] == 10u8 && src[tick+1] == b && src[tick+2] == b &&
+                (tick+3 == src.len || src[tick+3] == 10u8) {
+                code_html(src[pos+3..end], src[next..tick], mut out)
+                pos = if tick+3 == src.len { tick+3 } else { tick+4 }
+                continue
+            }
+        }
+        out.truncate(mark)
+        break
+    }
+    pos
+}
