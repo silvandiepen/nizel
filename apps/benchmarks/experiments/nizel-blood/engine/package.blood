@@ -2,7 +2,7 @@ Package {
     name: "nizel"
     src: "."
     entry: "nizel.render"
-    deps: [Dep { name: "md" }, Dep { name: "html" }]
+    deps: [Dep { name: "md" }]
     caps: []
     ffi: Ffi { symbols: ["nizel_render"] }
 }
