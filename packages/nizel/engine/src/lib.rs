@@ -19,6 +19,7 @@ pub mod block;
 pub mod fast;
 pub mod codec;
 pub mod common;
+pub mod depth;
 pub mod emphasis;
 pub mod host;
 pub mod html;

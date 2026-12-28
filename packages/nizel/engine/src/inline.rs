@@ -49,17 +49,18 @@ fn strip_inline_markdown(source: &str, ctx: &Ctx) -> Result<String> {
 
 /// `parseInlineWithState`.
 fn parse_inline_with_state(source: &str, ctx: &Ctx, extract_nested_links: bool) -> Result<Vec<Inline>> {
+    let _level = crate::depth::enter()?;
     let options = ctx.options;
     if !js::has_inline_syntax(source, options.autolinks) {
         return Ok(if source.is_empty() { Vec::new() } else { vec![Inline::text(source)] });
     }
     let has_at = source.contains('@');
     if !has_at && !has_non_emphasis_syntax(source) {
-        return Ok(resolve_remaining_emphasis(vec![Inline::text(source)]));
+        return resolve_remaining_emphasis(vec![Inline::text(source)]);
     }
     if extract_nested_links && source.contains('[') {
         if let Some(scanned) = scan_balanced_inline_links(source, ctx)? {
-            return Ok(resolve_remaining_emphasis(scanned));
+            return resolve_remaining_emphasis(scanned);
         }
     }
 
@@ -178,7 +179,7 @@ fn parse_inline_with_state(source: &str, ctx: &Ctx, extract_nested_links: bool) 
     if last < source.len() {
         nodes.push(Inline::text(&source[last..]));
     }
-    Ok(resolve_remaining_emphasis(nodes))
+    resolve_remaining_emphasis(nodes)
 }
 
 /// `scanBalancedInlineLinks`.

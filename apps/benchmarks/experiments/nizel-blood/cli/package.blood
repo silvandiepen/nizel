@@ -1,0 +1,6 @@
+Package {
+    name: "nizel-cli"
+    src: "."
+    entry: "nizel_cli.main"
+    deps: [Dep { name: "nizel" }]
+}

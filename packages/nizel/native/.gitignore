@@ -1,0 +1,4 @@
+/target/
+/swift/.build/
+/swift/.swiftpm/
+/swift/CNizel.xcframework/

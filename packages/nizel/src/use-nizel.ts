@@ -40,6 +40,7 @@ function createNizel<TMeta extends Record<string, unknown> = Record<string, unkn
   options: NizelOptions<TMeta> = {},
   htmlBackend?: HtmlBackend,
   astBackend?: AstBackend,
+  structuredBackend?: AstBackend,
 ): NizelProcessor {
   const presetOptions = options.preset ? resolvePreset(options.preset) : {};
   const effectiveOptions = { ...presetOptions, ...options, preset: undefined };
@@ -86,7 +87,7 @@ function createNizel<TMeta extends Record<string, unknown> = Record<string, unkn
     if (accelerated !== undefined) return applyAfterRender(accelerated, prepared.resolved);
     const parsed = astBackend?.(source, prepared.resolved);
     if (parsed !== undefined) return renderPreparedHtml(applyAstHooks(parsed, prepared.resolved), prepared.resolved);
-    const { ast, resolved } = prepareMarkdown(markdown, runtimeOptions, prepared, source);
+    const { ast, resolved } = prepareMarkdown(markdown, runtimeOptions, prepared, source, false);
     return renderPreparedHtml(ast, resolved);
   };
   nizel.text = async (markdown, runtimeOptions) => {
@@ -104,7 +105,7 @@ function createNizel<TMeta extends Record<string, unknown> = Record<string, unkn
   ): Promise<TRuntimeMeta> => {
     return prepareMeta(markdown, runtimeOptions).meta as TRuntimeMeta;
   };
-  nizel.preset = (name) => createNizel(resolvePreset(name), htmlBackend, astBackend);
+  nizel.preset = (name) => createNizel(resolvePreset(name), htmlBackend, astBackend, structuredBackend);
   nizel.parse = async (markdown, runtimeOptions) => {
     const resolved = resolveRuntime(runtimeOptions as NizelOptions);
     const extracted = resolved.frontmatter === false ? { markdown, frontmatter: {} } : extractFrontmatter(markdown);
@@ -113,7 +114,7 @@ function createNizel<TMeta extends Record<string, unknown> = Record<string, unkn
       const next = plugin.hooks?.beforeParse?.(preparedMarkdown, resolved);
       if (next !== undefined) preparedMarkdown = next;
     }
-    return parseMarkdown(preparedMarkdown, {
+    return structuredBackend?.(preparedMarkdown, resolved) ?? parseMarkdown(preparedMarkdown, {
       anchors: resolved.anchors !== false,
       autolinks: resolved.autolinks,
       blocks: resolved.blocks ?? {},
@@ -143,8 +144,9 @@ function createNizel<TMeta extends Record<string, unknown> = Record<string, unkn
     runtimeOptions: NizelOptions<TRuntimeMeta> = {},
     preparedMeta = prepareMeta(markdown, runtimeOptions),
     preparedMarkdown = prepareSource(preparedMeta),
+    useBackend = true,
   ): PreparedMarkdown<TRuntimeMeta> {
-    let ast = parseMarkdown(preparedMarkdown, {
+    let ast = (useBackend ? structuredBackend?.(preparedMarkdown, preparedMeta.resolved) : undefined) ?? parseMarkdown(preparedMarkdown, {
       anchors: preparedMeta.resolved.anchors !== false,
       autolinks: preparedMeta.resolved.autolinks,
       blocks: preparedMeta.resolved.blocks ?? {},
@@ -315,11 +317,11 @@ function hasRuntimeOptions(runtimeOptions?: NizelOptions): runtimeOptions is Niz
 }
 
 /** Creates an isolated processor factory with an optional HTML accelerator. */
-export function createNizelFactory(htmlBackend?: HtmlBackend, astBackend?: AstBackend): NizelUseNizel {
+export function createNizelFactory(htmlBackend?: HtmlBackend, astBackend?: AstBackend, structuredBackend?: AstBackend): NizelUseNizel {
   const factory = <TMeta extends Record<string, unknown>>(options?: NizelOptions<TMeta>) =>
-    createNizel(options, htmlBackend, astBackend);
+    createNizel(options, htmlBackend, astBackend, structuredBackend);
   return Object.assign(factory, {
-    preset: (name: NizelPresetName) => createNizel(resolvePreset(name), htmlBackend, astBackend),
+    preset: (name: NizelPresetName) => createNizel(resolvePreset(name), htmlBackend, astBackend, structuredBackend),
   });
 }
 

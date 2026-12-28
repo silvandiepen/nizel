@@ -1,0 +1,11 @@
+# Build the existing engine as an rlib only. Its normal cdylib target would
+# also link a standalone dynamic library for every Apple slice.
+[package]
+name = "nizel-engine"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "../../engine/src/lib.rs"
+crate-type = ["rlib"]

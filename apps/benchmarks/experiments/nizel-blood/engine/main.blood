@@ -1,0 +1,418 @@
+namespace nizel
+
+/// Freestanding wasm32 and native C share the same UTF-8, caller-owned buffers.
+/// Return the required length without writing a partial document on overflow.
+@export("nizel_render")
+pub fn render(src: [u8], mut dst: [u8]) -> u32 {
+    let html = convert(src)
+    let n = html.len()
+    if n <= dst.len {
+        let bytes = html.view_of()
+        let _ = std.slice.copy_bytes(mut dst, bytes)
+    }
+    n.to_u32()
+}
+
+pub fn convert(src: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(src.len * 2 + 128)
+    let ids = Map.new<str, u64>()
+    document(src, 0, mut ids, mut out)
+    out
+}
+
+/// Match Nizel's four escapes. Raw Markdown HTML never becomes executable markup.
+priv fn escape(text: [u8], mut out: std.bytes.Bytes) {
+    let start: u64 = 0
+    let i: u64 = 0
+    while i < text.len {
+        if i+16 <= text.len {
+            let v = std.simd.u8x16.load(text, i)
+            let hits = ((v == 38u8) | (v == 60u8) | (v == 62u8) | (v == 34u8) | (v == 0u8)).bitmask().to_u64()
+            if hits == 0 { i += 16; continue }
+            i += hits.trailing_zeros()
+        }
+        let b = text[i]
+        if b == '&' || b == '<' || b == '>' || b == '"' || b == 0u8 {
+            out.push_bytes(text[start..i])
+            match b {
+                '&' => out.push_str("&amp;"),
+                '<' => out.push_str("&lt;"),
+                '>' => out.push_str("&gt;"),
+                '"' => out.push_str("&quot;"),
+                _ => out.push_str("�"),
+            }
+            start = i + 1
+        }
+        i += 1
+    }
+    out.push_bytes(text[start..text.len])
+}
+
+priv fn tag_name(tag: md.Tag) -> str {
+    match tag { .Em => "em", .Strong => "strong", .Del => "del" }
+}
+
+priv fn hex(b: u8) -> bool {
+    (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F')
+}
+
+/// Encode UTF-8 URL bytes like encodeURI, keeping already escaped octets intact.
+priv fn url(text: [u8], mut out: std.bytes.Bytes) {
+    let digits: [u8] = b"0123456789ABCDEF"
+    let start: u64 = 0
+    for i in 0..text.len {
+        let b = text[i]
+        let invalid_pct = b == '%' && (i+2 >= text.len || !hex(text[i+1]) || !hex(text[i+2]))
+        if invalid_pct || b <= 32u8 || b >= 127u8 || b == 34u8 || b == '<' || b == '>' ||
+            (b >= 91u8 && b <= 94u8) || b == 96u8 || (b >= 123u8 && b <= 125u8) {
+            escape(text[start..i], mut out)
+            out.push_byte('%')
+            out.push_byte(digits[(b >> 4).to_u64()])
+            out.push_byte(digits[(b & 15u8).to_u64()])
+            start = i + 1
+        }
+    }
+    escape(text[start..text.len], mut out)
+}
+
+priv fn attribute(key: str, value: [u8], mut out: std.bytes.Bytes) {
+    out.push_byte(' ')
+    out.push_str(key)
+    out.push_str("=\"")
+    if key == "src" || key == "href" { url(value, mut out) } else { escape(value, mut out) }
+    out.push_byte('"')
+}
+
+priv fn inline_event(event: md.Inline, mut images: u64, mut title_buf: std.bytes.Bytes, mut out: std.bytes.Bytes) {
+    // Only escaped text can enter alt, even for nested emphasis, links or images.
+    if images > 0 {
+        match event {
+            .EndImage => {
+                images -= 1
+                if images == 0 {
+                    out.push_byte('"')
+                    out.push_bytes(title_buf.view_of())
+                    out.push_str(" />")
+                }
+            }
+            .Image { .. } => { images += 1 }
+            .Text { text } => escape(text, mut out),
+            .Code { text } => escape(text, mut out),
+            .Html { text } => escape(text, mut out),
+            .Autolink { text, .. } => escape(text, mut out),
+            .Break { .. } => out.push_byte(' '),
+            _ => (),
+        }
+        return
+    }
+    match event {
+        .Text { text } => escape(text, mut out),
+        .Html { text } => escape(text, mut out),
+        .Code { text } => {
+            out.push_str("<code>")
+            escape(text, mut out)
+            out.push_str("</code>")
+        }
+        .Open { tag } => { out.push_byte('<'); out.push_str(tag_name(tag)); out.push_byte('>') }
+        .Close { tag } => { out.push_str("</"); out.push_str(tag_name(tag)); out.push_byte('>') }
+        .Break { kind } => out.push_str(if kind is .Hard { "<br />\n" } else { "\n" }),
+        .Link { dest, title, safe } => {
+            out.push_str("<a")
+            if safe { attribute("href", dest, mut out) }
+            if title is .Some(t) { attribute("title", t, mut out) }
+            out.push_byte('>')
+        }
+        .EndLink => out.push_str("</a>"),
+        .Autolink { kind, text, safe } => {
+            if kind is .Www || (!safe && !(kind is .Uri && inert_scheme(text))) { escape(text, mut out) }
+            else {
+                out.push_str("<a href=\"")
+                if kind is .Email { out.push_str("mailto:") }
+                url(text, mut out)
+                out.push_str("\">")
+                escape(text, mut out)
+                out.push_str("</a>")
+            }
+        }
+        .Image { dest, title, safe } => {
+            images = 1
+            out.push_str("<img")
+            if safe { attribute("src", dest, mut out) }
+            title_buf.clear()
+            if title is .Some(t) { attribute("title", t, mut title_buf) }
+            out.push_str(" alt=\"")
+        }
+        .EndImage => (),
+    }
+}
+
+priv fn inline_html(text: [u8], mut ctx: md.Inlines, mut out: std.bytes.Bytes) {
+    if simple_inline(text, mut out) { return }
+    let images: u64 = 0
+    let title_buf = std.bytes.Bytes.new()
+    ctx.parse(text, |ev| { inline_event(ev, mut images, mut title_buf, mut out) })
+}
+
+/// Fold the Latin ranges supported by @sil/case before finding word boundaries.
+priv fn heading_id(raw: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) {
+    let ascii = true
+    for byte in raw { if byte >= 128u8 { ascii = false; break } }
+    if ascii { ascii_id(raw, mut ids, mut out); return }
+    let folded = std.bytes.Bytes.with_capacity(raw.len)
+    let pos: u64 = 0
+    while pos < raw.len {
+        let first = raw[pos]
+        pos += 1
+        if first < 128u8 { folded.push_byte(first) }
+        else {
+            let key = first.to_u64()
+            while pos < raw.len && (raw[pos] & 192u8) == 128u8 {
+                key = (key << 8) | raw[pos].to_u64()
+                pos += 1
+            }
+            folded.push_byte(latin(key))
+        }
+    }
+    ascii_id(folded.view_of(), mut ids, mut out)
+}
+
+priv fn ascii_id(text: [u8], mut ids: Map<str, u64>, mut out: std.bytes.Bytes) {
+    let slug = std.bytes.Bytes.with_capacity(text.len + 8)
+    let gap = false
+    let lower = false
+    for i in 0..text.len {
+        let b = text[i]
+        let upper = b >= 'A' && b <= 'Z'
+        let small = b >= 'a' && b <= 'z'
+        if upper || small || (b >= '0' && b <= '9') {
+            let acronym = i > 0 && text[i-1] >= 'A' && text[i-1] <= 'Z' &&
+                i+1 < text.len && text[i+1] >= 'a' && text[i+1] <= 'z'
+            if !slug.is_empty() && (gap || (upper && (lower || acronym))) { slug.push_byte('-') }
+            slug.push_byte(if upper { b + 32u8 } else { b })
+            gap = false
+        } else { gap = true }
+        lower = small
+    }
+    if slug.is_empty() { slug.push_str("section") }
+    let n: u64 = 1
+    if ids.lookup_bytes(slug.view_of()) is .Some(prev) { n = prev + 1 }
+    out.push_bytes(slug.view_of())
+    if n > 1 { out.push_byte('-'); out.push_u64(n) }
+    ids.insert(slug.into_str_lossy(), n)
+}
+
+priv fn cell_html(content: [u8], head: bool, align: md.Align, mut ctx: md.Inlines, mut out: std.bytes.Bytes) {
+    if align is .None {
+        out.push_str(if head { "<th>" } else { "<td>" })
+    } else {
+        out.push_str(if head { "<th" } else { "<td" })
+        match align {
+            .None => (),
+            .Left => out.push_str(" align=\"left\""),
+            .Right => out.push_str(" align=\"right\""),
+            .Center => out.push_str(" align=\"center\""),
+        }
+        out.push_byte('>')
+    }
+    inline_html(content, mut ctx, mut out)
+    out.push_str(if head { "</th>" } else { "</td>" })
+}
+
+priv fn table_html(text: [u8], body: u64, columns: [md.TableColumn], mut ctx: md.Inlines, mut out: std.bytes.Bytes) {
+    out.push_str("<table><thead><tr>")
+    for k in 0..columns.len {
+        cell_html(columns[k].cell.slice(text), true, columns[k].align, mut ctx, mut out)
+    }
+    out.push_str("</tr></thead>")
+    out.push_str("<tbody>")
+    if body < text.len {
+        let at = body
+        while at < text.len {
+            let end = std.bytes.find_byte(text, at, text.len, 10u8)
+            let row = text[at..end]
+            // Nizel splits every pipe and keeps ragged rows, unlike GFM.
+            out.push_str("<tr>")
+            let lo: u64 = 0
+            let hi = row.len
+            while lo < hi && row[lo] <= 32u8 { lo += 1 }
+            while hi > lo && row[hi-1] <= 32u8 { hi -= 1 }
+            if lo < hi && row[lo] == '|' { lo += 1 }
+            if hi > lo && row[hi-1] == '|' { hi -= 1 }
+            let k: u64 = 0
+            loop {
+                let pipe = std.bytes.find_byte(row, lo, hi, 124u8)
+                let last = pipe
+                while lo < last && row[lo] <= 32u8 { lo += 1 }
+                while last > lo && row[last-1] <= 32u8 { last -= 1 }
+                let align: md.Align = if k < columns.len { columns[k].align } else { .None }
+                cell_html(row[lo..last], false, align, mut ctx, mut out)
+                if pipe >= hi { break }
+                lo = pipe + 1
+                k += 1
+            }
+            out.push_str("</tr>")
+            at = end + 1
+        }
+    }
+    out.push_str("</tbody></table>")
+}
+
+priv fn code_html(info: [u8], text: [u8], mut out: std.bytes.Bytes) {
+    out.push_str("<pre><code")
+    let start: u64 = 0
+    while start < info.len && info[start] <= 32u8 { start += 1 }
+    let end = start
+    while end < info.len && info[end] > 32u8 { end += 1 }
+    if start < end {
+        out.push_str(" class=\"language-")
+        let lang = info[start..end]
+        if std.bytes.find_byte2(lang, 0, lang.len, 92u8, 38u8) == lang.len {
+            escape(lang, mut out)
+        } else {
+            let decoded = md.nizel_language(lang)
+            escape(decoded.view_of(), mut out)
+        }
+        out.push_byte('"')
+    }
+    // Filename precedes line numbers in the serialized element.
+    let pos = end
+    while pos + 9 < info.len {
+        if std.bytes.eq(info[pos..pos+9], b"filename=") {
+            pos += 9
+            let quote = info[pos]
+            let quoted = quote == 34u8 || quote == 39u8
+            if quoted { pos += 1 }
+            let last = pos
+            while last < info.len && (if quoted { info[last] != quote } else { info[last] > 32u8 }) { last += 1 }
+            if pos < last { attribute("data-filename", info[pos..last], mut out) }
+            break
+        }
+        pos += 1
+    }
+    highlights(info, mut out)
+    out.push_byte('>')
+    escape(text, mut out)
+    out.push_str("</code></pre>")
+}
+
+/// Tight mixed items ending in a paragraph wrap the body with a leading newline.
+priv fn has_block_before_final_text(events: [md.Block], i: u64) -> bool {
+    let j = i + 1
+    if j >= events.len || events[j] is .EndItem | .EndList { .. } { return false }
+    while j < events.len {
+        if events[j] is .Item { .. } { return false }
+        if events[j] is .EndItem | .EndList { .. } { return md.is_tight_para(events, j-1) }
+        j += 1
+    }
+    false
+}
+
+priv fn blocks(batch: md.Batch, mut ctx: md.Inlines, mut ids: Map<str, u64>, mut out: std.bytes.Bytes) {
+    let events = batch.events
+    for i in 0..events.len {
+        let tight = md.is_tight_para(events, i)
+        let close_item = events[i] is .EndItem | .EndList { .. }
+        let after_text = i > 0 && md.is_tight_para(events, i - 1)
+        let after_item = i > 0 && events[i-1] is .Item { .. }
+        let first_text = tight && after_item && !has_block_before_final_text(events, i)
+        if !out.is_empty() && !first_text && !(close_item && (after_text || after_item)) { out.push_byte('\n') }
+        match events[i] {
+            .Heading { level, text } => {
+                let content = text.slice(batch.text)
+                out.push_str("<h"); out.push_u64(level)
+                if content.len > 0 {
+                    out.push_str(" id=\"")
+                    if simple_text(content) { heading_id(content, mut ids, mut out) }
+                    else {
+                        let plain = std.bytes.Bytes.new()
+                        ctx.parse(content, |ev| {
+                            match ev {
+                                .Text { text: t } => plain.push_bytes(t),
+                                .Html { text: t } => plain.push_bytes(t),
+                                .Code { text: t } => plain.push_bytes(t),
+                                .Autolink { text: t, .. } => plain.push_bytes(t),
+                                .Break { .. } => plain.push_byte(' '),
+                                _ => (),
+                            }
+                        })
+                        heading_id(plain.view_of(), mut ids, mut out)
+                    }
+                    out.push_byte('"')
+                }
+                out.push_byte('>')
+                inline_html(content, mut ctx, mut out)
+                out.push_str("</h"); out.push_u64(level); out.push_byte('>')
+            }
+            .Para { text, .. } => {
+                if !tight { out.push_str("<p>") }
+                inline_html(text.slice(batch.text), mut ctx, mut out)
+                if !tight { out.push_str("</p>") }
+            }
+            .Rule => out.push_str("<hr />"),
+            .Raw { text } => {
+                out.push_str("<p>")
+                let raw = text.slice(batch.text)
+                let n = raw.len
+                if n > 0 && raw[n-1] == 10u8 { n -= 1 }
+                let pos: u64 = 0
+                let any = false
+                let gap = false
+                while pos < n {
+                    let end = std.bytes.find_byte(raw, pos, n, 10u8)
+                    while pos < end && (raw[pos] == ' ' || raw[pos] == 9u8) { pos += 1 }
+                    if pos < end {
+                        if any { out.push_str(if gap { "</p>\n<p>" } else { "\n" }) }
+                        inline_html(raw[pos..end], mut ctx, mut out)
+                        any = true
+                        gap = false
+                    } else { gap = true }
+                    pos = end + 1
+                }
+                out.push_str("</p>")
+            }
+            .Code { info, text } => code_html(info.slice(batch.text), text.slice(batch.text), mut out),
+            .Table { text, layout } => table_html(text.slice(batch.text), layout.body, batch.columns[layout.start..layout.end], mut ctx, mut out),
+            .Quote { count } => {
+                for j in 0..count {
+                    if j > 0 { out.push_byte('\n') }
+                    out.push_str("<blockquote>")
+                }
+            }
+            .EndQuote { count } => {
+                for j in 0..count {
+                    if j > 0 { out.push_byte('\n') }
+                    out.push_str("</blockquote>")
+                }
+            }
+            .Item { kind, position, task } => {
+                if position is .First { .. } {
+                    match kind {
+                        .Bullet => out.push_str("<ul>\n"),
+                        .Ordered { start } => {
+                            out.push_str("<ol")
+                            if start != 1 { out.push_str(" start=\""); out.push_u64(start); out.push_byte('"') }
+                            out.push_str(">\n")
+                        }
+                    }
+                }
+                out.push_str(if task is .Checked { "<li data-checked>" } else { "<li>" })
+            }
+            .EndItem => out.push_str("</li>"),
+            .EndList { kind, count } => {
+                for j in 0..count {
+                    if j > 0 { out.push_byte('\n') }
+                    out.push_str(if kind is .Bullet { "</li>\n</ul>" } else { "</li>\n</ol>" })
+                }
+            }
+        }
+    }
+}
+
+/// An angle autolink has already passed the parser's URI grammar. Keep script,
+/// local file and embedded content schemes out of generated links.
+priv fn inert_scheme(text: [u8]) -> bool {
+    let end = std.bytes.find_byte(text, 0, text.len, ':')
+    if end == text.len { return false }
+    let scheme = std.text.ascii_lower_str(std.text.from_utf8_lossy(text[0..end]))
+    scheme != "javascript" && scheme != "vbscript" && scheme != "data" && scheme != "file" && scheme != "blob"
+}

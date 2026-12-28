@@ -1,0 +1,9 @@
+/pkg/
+/.blood/
+/engine/latin.blood
+/*.wasm
+/*.so
+/nizel.h
+/native
+/local.json
+/nizel-blood

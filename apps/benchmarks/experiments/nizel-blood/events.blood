@@ -1,0 +1,44 @@
+namespace md
+
+/// Direct whole-document entry point for the Nizel renderer. Source offsets,
+/// streaming bookkeeping, HTML and ANSI rendering are not needed by this client.
+/// Flush only between complete top-level blocks. Keep the whole batch when
+/// a possible reference definition requires forward resolution.
+pub fn nizel_events(src: [u8], emit: (Batch, mut Inlines) -> ()) {
+    let p = blocks_new(.Gfm, false)
+    let ctx = block_scratch_new()
+    ctx.inl.flavor = .Gfm
+    let defer_refs = src.len > 4096 && std.bytes.find(src, 0, src.len, "]:") < src.len
+    let i: u64 = 0
+    while i < src.len {
+        let end = std.bytes.find_byte2(src, i, src.len, 10u8, 13u8)
+        let line = src[i..end]
+        if scan_line(mut p, line, mut ctx) is .Some(root) {
+            if src.len > 4096 && !defer_refs && p.events.len() >= 64 {
+                emit_blocks(p, mut ctx, emit)
+                clear_blocks(mut p)
+            }
+            let frontier = root.ruled_out
+            begin_blocks(mut p, line, Column {}, root.first, root.open, false, mut frontier)
+        }
+        i = end + 1
+        if i < src.len && src[end] == 13u8 && src[i] == 10u8 { i += 1 }
+    }
+    close_leaf(mut p, mut ctx.inl.refs)
+    close_path(mut p, 0, 0)
+    emit_blocks(p, mut ctx, emit)
+}
+
+priv fn emit_blocks(p: Blocks, mut ctx: Inlines, emit: (Batch, mut Inlines) -> ()) {
+    emit(Batch {
+        text: p.text.view_of(), events: p.events.view_of(), columns: p.columns.view_of(),
+        sources: p.sources.view_of(), runs: p.runs.view_of(),
+    }, mut ctx)
+}
+
+/// Share the entity table and punctuation rules already used for link targets.
+pub fn nizel_language(info: [u8]) -> Out {
+    let decoded = Out.new(info.len)
+    inl_unescape_into(mut decoded, info, 0, info.len)
+    decoded
+}

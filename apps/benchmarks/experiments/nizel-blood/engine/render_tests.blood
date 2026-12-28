@@ -1,0 +1,16 @@
+namespace nizel
+
+test "slug folding and counters span top-level blocks" {
+    let html = convert("# Niżel\n\n## Nizel\n\n## WKWebView")
+    assert html.into_str_lossy() == "<h1 id=\"nizel\">Niżel</h1>\n<h2 id=\"nizel-2\">Nizel</h2>\n<h2 id=\"wk-web-view\">WKWebView</h2>"
+}
+
+test "checked items and inline formatting" {
+    let html = convert("- [x] **ship**\n- [ ] next")
+    assert html.into_str_lossy() == "<ul>\n<li data-checked><strong>ship</strong></li>\n<li>next</li>\n</ul>"
+}
+
+test "escape raw HTML and refuse a script destination" {
+    let html = convert("<script>x</script>\n\n[x](javascript:alert(1))")
+    assert html.into_str_lossy() == "<p>&lt;script&gt;x&lt;/script&gt;</p>\n<p><a>x</a></p>"
+}

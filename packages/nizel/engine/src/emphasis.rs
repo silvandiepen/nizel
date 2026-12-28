@@ -40,18 +40,35 @@ impl Unit {
     }
 }
 
+/// A node and its height: 0 for a leaf, else one more than its children's.
+type Measured = (Inline, usize);
+
 enum Token {
-    Node(Inline),
+    Node(Inline, usize),
     Delimiter { ch: u8, open: bool, close: bool, length: usize },
 }
 
-pub fn resolve_remaining_emphasis(nodes: Vec<Inline>) -> Vec<Inline> {
+/// Nested emphasis is built from the inside out without recursion, so its
+/// height is checked as each level is wrapped.
+pub fn resolve_remaining_emphasis(nodes: Vec<Inline>) -> Result<Vec<Inline>, i32> {
     // Without a delimiter in unescaped text, resolving only merges adjacent
     // text (dropping `escaped`), exactly as `inlineTokensToNodes` does.
-    let has_delimiter = nodes.iter().any(|node| matches!(node, Inline::Text { value, escaped: false } if value.bytes().any(|b| b == b'*' || b == b'_')));
-    if !has_delimiter {
-        return merge_text(nodes);
+    if !nodes.iter().any(has_delimiter) {
+        return Ok(merge_text(nodes));
     }
+    let measured = nodes.into_iter().map(|node| {
+        let height = height(&node);
+        (node, height)
+    });
+    Ok(resolve(measured.collect())?.into_iter().map(|(node, _)| node).collect())
+}
+
+fn has_delimiter(node: &Inline) -> bool {
+    matches!(node, Inline::Text { value, escaped: false } if value.bytes().any(|b| b == b'*' || b == b'_'))
+}
+
+fn resolve(nodes: Vec<Measured>) -> Result<Vec<Measured>, i32> {
+    let _level = crate::depth::enter()?;
     let mut tokens = tokenize(nodes);
     let mut close_index = 0;
     'closers: while close_index < tokens.len() {
@@ -73,7 +90,13 @@ pub fn resolve_remaining_emphasis(nodes: Vec<Inline>) -> Vec<Inline> {
             }
             let size = if open_length >= 2 && close_length >= 2 { 2 } else { 1 };
             let inner: Vec<Token> = tokens.drain(open_index + 1..close_index).collect();
-            let children = resolve_remaining_emphasis(tokens_to_nodes(inner));
+            let mut children = tokens_to_nodes(inner);
+            if children.iter().any(|(node, _)| has_delimiter(node)) {
+                children = resolve(children)?;
+            }
+            let height = 1 + children.iter().map(|(_, height)| *height).max().unwrap_or(0);
+            crate::depth::check(height)?;
+            let children = children.into_iter().map(|(node, _)| node).collect();
             let wrapped = if size == 2 { Inline::Strong { children } } else { Inline::Emphasis { children } };
 
             // tokens[open_index] is the opener, tokens[open_index + 1] the closer.
@@ -81,7 +104,7 @@ pub fn resolve_remaining_emphasis(nodes: Vec<Inline>) -> Vec<Inline> {
             if open_length > size {
                 replacement.push(Token::Delimiter { ch, open: true, close: open_close, length: open_length - size });
             }
-            replacement.push(Token::Node(wrapped));
+            replacement.push(Token::Node(wrapped, height));
             if close_length > size {
                 replacement.push(Token::Delimiter { ch, open: close_open, close: true, length: close_length - size });
             }
@@ -91,7 +114,7 @@ pub fn resolve_remaining_emphasis(nodes: Vec<Inline>) -> Vec<Inline> {
         }
         close_index += 1;
     }
-    tokens_to_nodes(tokens)
+    Ok(tokens_to_nodes(tokens))
 }
 
 /// `isForbiddenDelimiterMatch` (same character already checked).
@@ -104,15 +127,15 @@ fn is_forbidden_match(opener_close: bool, opener_length: usize, closer_open: boo
 
 /// `tokenizeEmphasisDelimiters`. Nodes are moved into the tokens; the
 /// lookahead past a node's end reads the nodes not yet moved.
-fn tokenize(nodes: Vec<Inline>) -> Vec<Token> {
-    let mut slots: Vec<Option<Inline>> = nodes.into_iter().map(Some).collect();
+fn tokenize(nodes: Vec<Measured>) -> Vec<Token> {
+    let mut slots: Vec<Option<Measured>> = nodes.into_iter().map(Some).collect();
     let mut tokens = Vec::with_capacity(slots.len() * 2);
     for node_index in 0..slots.len() {
-        let node = slots[node_index].take().expect("each node is taken once");
+        let (node, height) = slots[node_index].take().expect("each node is taken once");
         let value = match node {
             Inline::Text { value, escaped: false } if value.bytes().any(|b| b == b'*' || b == b'_') => value,
             other => {
-                tokens.push(Token::Node(other));
+                tokens.push(Token::Node(other, height));
                 continue;
             }
         };
@@ -122,7 +145,7 @@ fn tokenize(nodes: Vec<Inline>) -> Vec<Token> {
             let ch = bytes[cursor];
             if ch != b'*' && ch != b'_' {
                 let next = bytes[cursor + 1..].iter().position(|&b| b == b'*' || b == b'_').map_or(bytes.len(), |p| cursor + 1 + p);
-                tokens.push(Token::Node(Inline::text(&value[cursor..next])));
+                tokens.push(Token::Node(Inline::text(&value[cursor..next]), 0));
                 cursor = next;
                 continue;
             }
@@ -134,7 +157,7 @@ fn tokenize(nodes: Vec<Inline>) -> Vec<Token> {
             let after = if cursor < bytes.len() {
                 Unit::first_of(&value[cursor..])
             } else {
-                slots[node_index + 1..].iter().flatten().map(first_inline_character).find(|u| *u != Unit::None).unwrap_or(Unit::None)
+                slots[node_index + 1..].iter().flatten().map(|(node, _)| first_inline_character(node)).find(|u| *u != Unit::None).unwrap_or(Unit::None)
             };
             let (open, close) = classify(ch, before, after);
             tokens.push(Token::Delimiter { ch, open, close, length: cursor - run_start });
@@ -163,7 +186,7 @@ fn previous_character(tokens: &[Token]) -> Unit {
         match token {
             Token::Delimiter { ch, length, .. } if *length > 0 => return Unit::Char(*ch as char),
             Token::Delimiter { .. } => {}
-            Token::Node(node) => {
+            Token::Node(node, _) => {
                 let unit = last_inline_character(node);
                 if unit != Unit::None {
                     return unit;
@@ -185,6 +208,10 @@ fn last_inline_character(node: &Inline) -> Unit {
     }
 }
 
+fn height(node: &Inline) -> usize {
+    node.children().map_or(0, |children| 1 + children.iter().map(height).max().unwrap_or(0))
+}
+
 /// `classifyDelimiterRun`.
 fn classify(ch: u8, before: Unit, after: Unit) -> (bool, bool) {
     let before_whitespace = before == Unit::None || before.is_whitespace();
@@ -202,17 +229,21 @@ fn classify(ch: u8, before: Unit, after: Unit) -> (bool, bool) {
 
 /// `inlineTokensToNodes`: delimiters become text, adjacent text merges, and
 /// merged text loses its `escaped` mark.
-fn tokens_to_nodes(tokens: Vec<Token>) -> Vec<Inline> {
-    let mut nodes: Vec<Inline> = Vec::with_capacity(tokens.len());
+fn tokens_to_nodes(tokens: Vec<Token>) -> Vec<Measured> {
+    let mut nodes: Vec<Measured> = Vec::with_capacity(tokens.len());
     for token in tokens {
         match token {
             Token::Delimiter { length: 0, .. } => {}
             Token::Delimiter { ch, length, .. } => match nodes.last_mut() {
-                Some(Inline::Text { value, .. }) => value.extend(std::iter::repeat_n(ch as char, length)),
-                _ => nodes.push(Inline::text((ch as char).to_string().repeat(length))),
+                Some((Inline::Text { value, .. }, _)) => value.extend(std::iter::repeat_n(ch as char, length)),
+                _ => nodes.push((Inline::text((ch as char).to_string().repeat(length)), 0)),
             },
-            Token::Node(Inline::Text { value, .. }) => append_owned_text(&mut nodes, value),
-            Token::Node(node) => nodes.push(node),
+            Token::Node(Inline::Text { value, .. }, _) if value.is_empty() => {}
+            Token::Node(Inline::Text { value, .. }, _) => match nodes.last_mut() {
+                Some((Inline::Text { value: previous, .. }, _)) => previous.push_str(&value),
+                _ => nodes.push((Inline::Text { value, escaped: false }, 0)),
+            },
+            Token::Node(node, height) => nodes.push((node, height)),
         }
     }
     nodes
