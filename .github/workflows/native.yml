@@ -1,0 +1,55 @@
+name: Native bindings
+on:
+  pull_request:
+    paths:
+      - 'packages/nizel/native/**'
+      - 'packages/nizel/engine/**'
+      - 'packages/nizel/src/**'
+      - 'apps/benchmarks/experiments/nizel-blood/**'
+      - '.github/workflows/native.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apple:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build Rust XCFramework and test Swift package
+        run: bash packages/nizel/native/test-swift.sh
+      - name: Build for iOS Simulator
+        working-directory: packages/nizel/native/swift
+        run: xcodebuild -scheme NizelKit -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
+      - name: Archive the tested XCFramework
+        working-directory: packages/nizel/native/swift
+        run: ditto -c -k --keepParent CNizel.xcframework ../CNizel.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CNizel-apple
+          path: packages/nizel/native/CNizel.zip
+          if-no-files-found: error
+  node:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx --no-install tsc -p packages/nizel/tsconfig.json
+      - run: cargo test --locked --manifest-path packages/nizel/native/Cargo.toml
+      - run: npm run pack:native --workspace nizel -- --as-default
+      - run: npm run test:native --workspace nizel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nizel-rust-${{ matrix.os }}
+          path: packages/nizel/native/target/*-rust-default.tgz
+          if-no-files-found: error
