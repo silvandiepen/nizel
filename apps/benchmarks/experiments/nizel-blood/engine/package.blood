@@ -1,0 +1,8 @@
+Package {
+    name: "nizel"
+    src: "."
+    entry: "nizel.render"
+    deps: [Dep { name: "md" }, Dep { name: "html" }]
+    caps: []
+    ffi: Ffi { symbols: ["nizel_render"] }
+}
