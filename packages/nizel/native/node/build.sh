@@ -3,12 +3,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 include=${NODE_INCLUDE:-$(node -p "require('path').resolve(process.execPath, '../../include/node')")}
 [[ -f "$include/node_api.h" ]] || { echo "Set NODE_INCLUDE to the directory containing node_api.h" >&2; exit 1; }
-args=()
+args=(--locked --release --target-dir target)
 if [[ ${1:-} == --blood ]]; then
-  args=(--features experimental-blood)
+  args+=(--features experimental-blood)
   export NIZEL_BLOOD_DIR=${NIZEL_BLOOD_DIR:-"$PWD/../../../apps/benchmarks/experiments/nizel-blood/.blood/native"}
 fi
-cargo build --locked --release --target-dir target "${args[@]}"
+cargo build "${args[@]}"
 case "$(uname)" in
   Darwin) flags=(-bundle -undefined dynamic_lookup -framework Security -framework CoreFoundation) ;;
   Linux) flags=(-shared -s -Wl,--exclude-libs,ALL -ldl -lpthread -lm) ;;

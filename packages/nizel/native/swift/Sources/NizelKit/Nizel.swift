@@ -1,3 +1,4 @@
+import Foundation
 import CNizel
 
 /// Native conversion of prepared Markdown. No JavaScript, WebKit or network.
@@ -50,7 +51,7 @@ public struct Nizel: Sendable {
         default: throw ConversionError.native(result.status)
         }
         let bytes = UnsafeBufferPointer(start: result.data, count: result.len)
-        guard let text = String(validating: bytes, as: UTF8.self) else {
+        guard let text = String(bytes: bytes, encoding: .utf8) else {
             throw ConversionError.invalidOutput
         }
         return text

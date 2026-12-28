@@ -23,13 +23,16 @@ jobs:
       - name: Build for iOS Simulator
         working-directory: packages/nizel/native/swift
         run: xcodebuild -scheme NizelKit -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build
-      - name: Archive the tested XCFramework
+      - name: Archive the tested local Swift package
         working-directory: packages/nizel/native/swift
-        run: ditto -c -k --keepParent CNizel.xcframework ../CNizel.zip
+        run: |
+          mkdir "$RUNNER_TEMP/NizelKit"
+          cp -R Package.swift Sources Tests CNizel.xcframework "$RUNNER_TEMP/NizelKit/"
+          ditto -c -k --keepParent "$RUNNER_TEMP/NizelKit" ../NizelKit.zip
       - uses: actions/upload-artifact@v4
         with:
-          name: CNizel-apple
-          path: packages/nizel/native/CNizel.zip
+          name: NizelKit-apple
+          path: packages/nizel/native/NizelKit.zip
           if-no-files-found: error
   node:
     strategy:
