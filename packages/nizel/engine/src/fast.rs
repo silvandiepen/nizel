@@ -353,6 +353,8 @@ type Span = (usize, usize, bool);
 /// The blocks of `source` (the document, or a list item's lines) into `out`,
 /// joined by newlines; with `spans`, also each block's span and kind.
 fn walk(source: &str, state: &mut Walk, out: &mut String, mut spans: Option<&mut Vec<Span>>) -> Option<()> {
+    // Too deep: decline, and the full engine reports it.
+    let _level = crate::depth::enter().ok()?;
     let b = source.as_bytes();
     let mut lines: Option<std::rc::Rc<Lines>> = None;
     let mut first_block = true;

@@ -86,3 +86,22 @@ test('host-only inputs and reverse plugins use the stock semantics and count del
   assert.throws(() => native.htmlToMarkdown('&#99999999;'), RangeError);
   assert.equal(native.stats.delegated, 4);
 });
+
+test('deep nesting converts natively and excessive nesting throws instead of crashing', async () => {
+  const native = createNativeBackend();
+  const app = native.useNizel();
+  const quote = '> '.repeat(400) + 'x';
+  const html = await app.html(quote);
+  assert.equal(html, await js.useNizel().html(quote));
+  assert.equal(native.htmlToMarkdown(html), js.htmlToMarkdown(html));
+  // Deeper than the JavaScript engine can go.
+  const deep = '> '.repeat(3000) + 'x';
+  assert.equal(native.htmlToMarkdown(await app.html(deep)), deep);
+  assert.equal(native.stats.delegated, 0);
+
+  const excessive = '> '.repeat(20000) + 'x';
+  await assert.rejects(app.html(excessive), RangeError);
+  await assert.rejects(app.ast('- '.repeat(20000) + 'x'), RangeError);
+  assert.throws(() => native.htmlToMarkdown('<div>'.repeat(20000)), RangeError);
+  assert.equal(await app.html('> ok'), await js.useNizel().html('> ok'));
+});

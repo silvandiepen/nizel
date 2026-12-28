@@ -9,7 +9,7 @@ Use Rust for the native engine. Blood is a separate experiment and requires both
 | NizelKit on Linux | HTML and reverse | Default HTML when linked |
 | NizelKit on Apple | Rust XCFramework | Excluded from Apple distribution |
 
-The core accepts up to 1 MiB of prepared UTF-8 per call. Only the Node adapter handles Nizel frontmatter, templates and JavaScript plugins. A native HTML fragment alone does not implement Lezin’s editable preview or its plugin stack.
+The core accepts up to 1 MiB of prepared UTF-8 per call. Only the Node adapter handles Nizel frontmatter, templates and JavaScript plugins. Nesting is limited by depth, not by the caller’s stack. Up to 128 levels convert on the calling thread. Deeper documents use a temporary thread with a 64 MiB stack, up to 4,096 levels. Beyond that the C ABI returns NIZEL_TOO_DEEP, NizelKit throws `tooDeeplyNested` and the Node adapter throws a RangeError. The limits apply to HTML, AST and reverse conversion with Rust. A native HTML fragment alone does not implement Lezin’s editable preview or its plugin stack.
 
 ## Swift and Lezin
 

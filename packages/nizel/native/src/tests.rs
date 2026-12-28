@@ -66,3 +66,70 @@ fn no_implicit_engine_switch() {
         assert_eq!(run(1, 0, DEFAULTS, b"Hi"), Err(UNAVAILABLE));
     }
 }
+
+/// Runs on the stack of an Apple background thread. Unoptimized frames are
+/// several times larger, so debug builds get proportionally more.
+fn on_small_stack(test: impl FnOnce() + Send + 'static) {
+    let size = if cfg!(debug_assertions) { 4 } else { 1 } * 512 * 1024;
+    thread::Builder::new()
+        .stack_size(size)
+        .spawn(test)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn deep_nesting_converts_both_ways() {
+    on_small_stack(|| {
+        // Around the switch to the large stack, and well past the old crash.
+        for n in [
+            1,
+            SHALLOW - 2,
+            SHALLOW - 1,
+            SHALLOW,
+            SHALLOW + 1,
+            1000,
+            3000,
+        ] {
+            let quote = "> ".repeat(n) + "x";
+            let html = "<blockquote>\n".repeat(n) + "<p>x</p>" + &"\n</blockquote>".repeat(n);
+            assert_eq!(
+                run(0, 0, DEFAULTS, quote.as_bytes()).unwrap(),
+                html.as_bytes()
+            );
+            assert!(!run(0, 1, DEFAULTS, quote.as_bytes()).unwrap().is_empty());
+            assert_eq!(run(0, 2, 0, html.as_bytes()).unwrap(), quote.as_bytes());
+
+            let emphasis = "*a ".repeat(n) + "b" + &"*".repeat(n);
+            let html = "<p>".to_owned() + &"<em>a ".repeat(n) + "b" + &"</em>".repeat(n) + "</p>";
+            assert_eq!(
+                run(0, 0, DEFAULTS, emphasis.as_bytes()).unwrap(),
+                html.as_bytes()
+            );
+            assert_eq!(run(0, 2, 0, html.as_bytes()).unwrap(), emphasis.as_bytes());
+        }
+    });
+}
+
+#[test]
+fn excessive_nesting_is_an_error_and_leaves_no_state() {
+    on_small_stack(|| {
+        let n = DEEP * 5;
+        for (op, bits, src) in [
+            (0, DEFAULTS, "> ".repeat(n) + "x"),
+            (0, DEFAULTS, "- ".repeat(n) + "x"),
+            (0, DEFAULTS, "*a ".repeat(n) + "b" + &"*".repeat(n)),
+            (1, DEFAULTS, "- ".repeat(n) + "x"),
+            (2, 0, "<div>".repeat(n)),
+            (2, 0, "<div>".repeat(n) + "x" + &"</div>".repeat(n)),
+        ] {
+            assert_eq!(run(0, op, bits, src.as_bytes()), Err(status::TOO_DEEP));
+            assert_eq!(
+                run(0, 0, DEFAULTS, b"> *ok*").unwrap(),
+                b"<blockquote>\n<p><em>ok</em></p>\n</blockquote>"
+            );
+            assert_eq!(run(0, 2, 0, b"<em>ok</em>").unwrap(), b"*ok*");
+        }
+    });
+}

@@ -243,6 +243,7 @@ fn parse_blocks(lines: &[&str], ctx: &Ctx, seen: &mut crate::slug::Seen) -> Resu
 /// the index (and the shared IDs and references), so tier 1 can hand the
 /// full engine one block and go on where it stopped.
 pub(crate) fn parse_blocks_until(lines: &[&str], start: usize, ctx: &Ctx, seen: &mut crate::slug::Seen, limit: usize) -> Result<(Vec<Block>, usize)> {
+    let _level = crate::depth::enter()?;
     let options = ctx.options;
     let mut children = Vec::new();
     let mut index = start;

@@ -9,3 +9,6 @@ pub const NEEDS_JAVASCRIPT: i32 = -3;
 /// The JavaScript throws here (`String.fromCodePoint` on an out-of-range
 /// entity); `thrown_code_point` holds the value it throws for.
 pub const THROWS: i32 = -4;
+/// The document nests deeper than the host allows (`depth::with_limit`).
+/// -5 to -7 belong to the native ABI.
+pub const TOO_DEEP: i32 = -8;

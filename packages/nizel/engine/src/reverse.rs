@@ -239,6 +239,7 @@ fn parse_html(html: &str) -> Result<Vec<Node>> {
         let tag = lower(name);
         let element = Element { attrs: parse_attrs(attributes)?, tag, children: Vec::new(), raw: Span(start, end) };
         if !is_void(&element.tag) && !token.ends_with("/>") {
+            crate::depth::check(stack.len() + 1)?;
             stack.push(Open { element, start });
         } else {
             children(&mut root, &mut stack).push(Node::Element(element));

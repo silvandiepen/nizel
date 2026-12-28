@@ -30,6 +30,8 @@ export function createNativeBackend(engine = 'rust') {
     // JS represents lone surrogates, handles invalid entities and supports
     // documents above the native byte limit. Never disguise engine failures.
     if (result === -3 || result === -4 || result === -6) return undefined;
+    // JS overflows its own stack far below this limit, after minutes of work.
+    if (result === -8) throw new RangeError('Content is nested too deeply');
     throw new Error('Nizel native conversion failed (' + result + ')');
   }
 

@@ -1,12 +1,17 @@
 //! Native ABI for prepared Markdown. No WebAssembly runtime or JS imports.
-use nizel_engine::{block, codec, flags, reverse, status};
-use std::{panic::catch_unwind, ptr, slice, str};
+use nizel_engine::{block, codec, depth, flags, reverse, status};
+use std::{panic::catch_unwind, ptr, slice, str, thread};
 
 const INVALID: i32 = -1;
 const UNAVAILABLE: i32 = -5;
 const LIMIT: i32 = -6;
 const FAILURE: i32 = -7;
 const MAX_INPUT: usize = 1 << 20;
+/// Levels that fit the 512 KiB stack of an Apple background thread, and the
+/// levels and stack for the rare document that nests deeper.
+const SHALLOW: usize = 128;
+const DEEP: usize = 4096;
+const DEEP_STACK: usize = 64 << 20;
 const DEFAULTS: u32 = flags::ANCHORS | flags::AUTOLINKS | flags::SAFE;
 
 #[repr(C)]
@@ -14,6 +19,24 @@ pub struct NizelResult {
     status: i32,
     data: *const u8,
     len: usize,
+}
+
+/// Nesting costs stack. Ordinary documents convert on the caller's thread;
+/// deeper ones get a thread with room for them instead of overflowing.
+fn convert_nested(engine: u32, op: u32, bits: u32, src: &str) -> Result<Vec<u8>, i32> {
+    match depth::with_limit(SHALLOW, || convert(engine, op, bits, src)) {
+        Err(status::TOO_DEEP) => thread::scope(|scope| {
+            thread::Builder::new()
+                .stack_size(DEEP_STACK)
+                .spawn_scoped(scope, || {
+                    depth::with_limit(DEEP, || convert(engine, op, bits, src))
+                })
+                .map_err(|_| FAILURE)?
+                .join()
+                .unwrap_or(Err(FAILURE))
+        }),
+        result => result,
+    }
 }
 
 fn convert(engine: u32, op: u32, bits: u32, src: &str) -> Result<Vec<u8>, i32> {
@@ -91,7 +114,7 @@ pub unsafe extern "C" fn nizel_convert_v1(
             unsafe { slice::from_raw_parts(input, len) }
         };
         let src = str::from_utf8(bytes).map_err(|_| status::INVALID_UTF8)?;
-        convert(engine, op, bits, src)
+        convert_nested(engine, op, bits, src)
     })
     .unwrap_or(Err(FAILURE));
     match result {

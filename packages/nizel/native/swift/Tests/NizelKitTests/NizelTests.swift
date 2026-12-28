@@ -22,6 +22,31 @@ final class NizelTests: XCTestCase {
         }
     }
 
+    /// Background threads have 512 KiB of stack, where deep nesting used to
+    /// end the process.
+    func testDeepNestingOnBackgroundThread() {
+        let done = expectation(description: "converted")
+        let thread = Thread {
+            Self.convertDeepNesting()
+            done.fulfill()
+        }
+        thread.stackSize = 512 * 1024
+        thread.start()
+        wait(for: [done], timeout: 60)
+    }
+
+    private static func convertDeepNesting() {
+        let n = Nizel()
+        let markdown = String(repeating: "> ", count: 3000) + "x"
+        XCTAssertEqual(try n.markdown(n.html(markdown)), markdown)
+        XCTAssertThrowsError(try n.html(String(repeating: "> ", count: 20000) + "x")) {
+            XCTAssertEqual($0 as? Nizel.ConversionError, .tooDeeplyNested)
+        }
+        XCTAssertThrowsError(try n.markdown(String(repeating: "<div>", count: 20000))) {
+            XCTAssertEqual($0 as? Nizel.ConversionError, .tooDeeplyNested)
+        }
+    }
+
     func testExplicitBlood() throws {
         let n = Nizel(engine: .experimentalBlood)
         if n.isAvailable {

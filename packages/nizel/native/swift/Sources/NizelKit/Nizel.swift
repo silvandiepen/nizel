@@ -11,6 +11,8 @@ public struct Nizel: Sendable {
     public enum ConversionError: Error, Equatable {
         case unavailable
         case inputTooLarge
+        /// More than 4096 levels of nested content.
+        case tooDeeplyNested
         case unsupported
         case invalidEntity
         case invalidOutput
@@ -46,6 +48,7 @@ public struct Nizel: Sendable {
         case NIZEL_OK: break
         case NIZEL_UNAVAILABLE: throw ConversionError.unavailable
         case NIZEL_LIMIT: throw ConversionError.inputTooLarge
+        case NIZEL_TOO_DEEP: throw ConversionError.tooDeeplyNested
         case NIZEL_HOST_REQUIRED: throw ConversionError.unsupported
         case NIZEL_ENTITY_RANGE: throw ConversionError.invalidEntity
         default: throw ConversionError.native(result.status)
