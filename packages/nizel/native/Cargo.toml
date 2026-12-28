@@ -1,0 +1,18 @@
+[package]
+name = "nizel-native"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[lib]
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+nizel-engine = { path = "core" }
+
+[features]
+experimental-blood = []
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

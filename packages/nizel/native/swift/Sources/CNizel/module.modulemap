@@ -1,0 +1,4 @@
+module CNizel {
+    header "include/nizel_native.h"
+    export *
+}

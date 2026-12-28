@@ -20,6 +20,11 @@ cp -R "$upstream"/{md,html,ansi} pkg/
 node latin.mjs
 blood check engine/
 blood test engine/
+if [[ "${1:-}" == --static-only ]]; then
+  mkdir -p .blood/native
+  blood build nizel.render --release --opt 3 --emit staticlib -o .blood/native/libnizel_blood.a --emit-header .blood/native/nizel_blood.h
+  exit 0
+fi
 blood build nizel_cli.main --release --opt 3 -o nizel-blood
 flags=(nizel.render --release --opt 3 --cdylib)
 blood build "${flags[@]}" --target wasm32-unknown-unknown -o raw.wasm
