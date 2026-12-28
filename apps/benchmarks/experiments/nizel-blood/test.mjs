@@ -39,3 +39,18 @@ test('escaped markup, code metadata, nested images and repeated buffer reuse', a
   assert.ok(backend.stats.retries > 0);
   assert.equal(backend.stats.declined, 0);
 });
+
+test('native executable accepts UTF-8 Markdown and matches Wasm on the fixtures', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const { fileURLToPath } = await import('node:url');
+  const backend = make();
+  const app = backend.useNizel({ frontmatter: false, template: false });
+  const exe = fileURLToPath(new URL('nizel-blood', import.meta.url));
+  const { fixtures } = JSON.parse(readFileSync(new URL('results.json', import.meta.url)));
+  for (const { name } of fixtures) {
+    const input = readFileSync(new URL('../../fixtures/' + name + '.md', import.meta.url), 'utf8');
+    const actual = execFileSync(exe, { input, encoding: 'utf8' });
+    assert.equal(actual, await app.html(input), name);
+  }
+  assert.equal(backend.stats.rendered, fixtures.length);
+});

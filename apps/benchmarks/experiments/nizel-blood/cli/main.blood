@@ -1,0 +1,8 @@
+namespace nizel_cli
+
+/// Read a single UTF-8 document and write the HTML fragment with no terminal newline.
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let source = std.sys.Stdio.read_all_bytes(1048576)?.to_str()?
+    let html = nizel.convert(source)
+    std.sys.Stdio.write_out(html.view_of())?
+}

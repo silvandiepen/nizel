@@ -16,6 +16,7 @@ fi
 node latin.mjs
 blood check engine/
 blood test engine/
+blood build nizel_cli.main --release --opt 3 -o nizel-blood
 flags=(nizel.render --release --opt 3 --cdylib)
 blood build "${flags[@]}" --target wasm32-unknown-unknown -o raw.wasm
 node ../../../../node_modules/binaryen/bin/wasm-opt raw.wasm -O3 --all-features --strip-debug -o nizel.wasm

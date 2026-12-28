@@ -1,1 +1,1 @@
-Workspace { members: ["pkg/ansi", "pkg/html", "pkg/md", "engine"] }
+Workspace { members: ["pkg/ansi", "pkg/html", "pkg/md", "engine", "cli"] }

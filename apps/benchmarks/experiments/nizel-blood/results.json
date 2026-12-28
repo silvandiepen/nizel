@@ -1,0 +1,984 @@
+{
+  "host": {
+    "node": "v24.24.0",
+    "os": "linux",
+    "arch": "x64",
+    "cpu": "INTEL(R) XEON(R) PLATINUM 8573C"
+  },
+  "parity": {
+    "commonmark": {
+      "total": 652,
+      "identical": 632,
+      "mismatches": [
+        148,
+        161,
+        169,
+        170,
+        172,
+        175,
+        176,
+        177,
+        179,
+        180,
+        182,
+        185,
+        475,
+        476,
+        477,
+        596,
+        598,
+        599,
+        601,
+        602
+      ]
+    },
+    "gfm": {
+      "total": 672,
+      "identical": 647,
+      "mismatches": [
+        118,
+        131,
+        139,
+        140,
+        141,
+        144,
+        145,
+        146,
+        148,
+        149,
+        151,
+        154,
+        199,
+        200,
+        202,
+        484,
+        485,
+        486,
+        604,
+        606,
+        607,
+        609,
+        610,
+        628,
+        631
+      ]
+    }
+  },
+  "summary": {
+    "jsOverBloodWall": {
+      "median": 5.453,
+      "belowOne": 0,
+      "count": 9
+    },
+    "bloodOverRustWall": {
+      "median": 1.329,
+      "belowOne": 1,
+      "count": 9
+    },
+    "bloodOverRustNative": {
+      "median": 1.333,
+      "belowOne": 3,
+      "count": 9
+    }
+  },
+  "runs": [
+    {
+      "wasm": {
+        "rust": {
+          "bytes": 405013,
+          "gzip": 168948,
+          "linearBytes": 4521984
+        },
+        "blood": {
+          "bytes": 659692,
+          "gzip": 216315,
+          "linearBytes": 3276800
+        }
+      },
+      "blood": {
+        "rendered": 59555,
+        "declined": 0,
+        "retries": 0
+      }
+    },
+    {
+      "wasm": {
+        "rust": {
+          "bytes": 405013,
+          "gzip": 168948,
+          "linearBytes": 4521984
+        },
+        "blood": {
+          "bytes": 659692,
+          "gzip": 216315,
+          "linearBytes": 3276800
+        }
+      },
+      "blood": {
+        "rendered": 52702,
+        "declined": 0,
+        "retries": 0
+      }
+    },
+    {
+      "wasm": {
+        "rust": {
+          "bytes": 405013,
+          "gzip": 168948,
+          "linearBytes": 4521984
+        },
+        "blood": {
+          "bytes": 659692,
+          "gzip": 216315,
+          "linearBytes": 3276800
+        }
+      },
+      "blood": {
+        "rendered": 68641,
+        "declined": 0,
+        "retries": 0
+      }
+    }
+  ],
+  "fixtures": [
+    {
+      "name": "small",
+      "bytes": 191,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 83.355,
+          "cpuUs": 108.344,
+          "wallRuns": [
+            43.047,
+            83.355,
+            134.154
+          ],
+          "cpuRuns": [
+            70.156,
+            108.344,
+            225.344
+          ]
+        },
+        "rust": {
+          "wallUs": 7.008,
+          "cpuUs": 12.939,
+          "wallRuns": [
+            4.821,
+            7.008,
+            23.605
+          ],
+          "cpuRuns": [
+            12.939,
+            8.618,
+            30.438
+          ]
+        },
+        "blood": {
+          "wallUs": 15.285,
+          "cpuUs": 21.255,
+          "wallRuns": [
+            7.712,
+            15.285,
+            30.214
+          ],
+          "cpuRuns": [
+            21.255,
+            15.719,
+            30.219
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 1.157,
+        "rustRuns": [
+          1.157,
+          1.263,
+          1.11
+        ],
+        "blood": 3.371,
+        "bloodRuns": [
+          3.452,
+          3.371,
+          3.083
+        ]
+      }
+    },
+    {
+      "name": "code-heavy",
+      "bytes": 700,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 31.427,
+          "cpuUs": 32.604,
+          "wallRuns": [
+            32.217,
+            25.186,
+            31.427
+          ],
+          "cpuRuns": [
+            32.604,
+            27.102,
+            32.67
+          ]
+        },
+        "rust": {
+          "wallUs": 4.066,
+          "cpuUs": 4.542,
+          "wallRuns": [
+            4.066,
+            4.456,
+            3.594
+          ],
+          "cpuRuns": [
+            4.337,
+            4.992,
+            4.542
+          ]
+        },
+        "blood": {
+          "wallUs": 8.942,
+          "cpuUs": 9.69,
+          "wallRuns": [
+            9.773,
+            8.596,
+            8.942
+          ],
+          "cpuRuns": [
+            11.424,
+            8.811,
+            9.69
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 1.986,
+        "rustRuns": [
+          1.986,
+          3.081,
+          1.67
+        ],
+        "blood": 4.738,
+        "bloodRuns": [
+          4.738,
+          7.468,
+          3.738
+        ]
+      }
+    },
+    {
+      "name": "readme",
+      "bytes": 997,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 69.596,
+          "cpuUs": 87.73,
+          "wallRuns": [
+            86.148,
+            66.434,
+            69.596
+          ],
+          "cpuRuns": [
+            92.68,
+            85.609,
+            87.73
+          ]
+        },
+        "rust": {
+          "wallUs": 6.754,
+          "cpuUs": 7.435,
+          "wallRuns": [
+            7.382,
+            6.754,
+            5.83
+          ],
+          "cpuRuns": [
+            8.137,
+            7.435,
+            7.198
+          ]
+        },
+        "blood": {
+          "wallUs": 18.264,
+          "cpuUs": 18.257,
+          "wallRuns": [
+            19.533,
+            18.264,
+            14.137
+          ],
+          "cpuRuns": [
+            19.539,
+            18.257,
+            14.627
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 5.938,
+        "rustRuns": [
+          6.924,
+          5.938,
+          3.393
+        ],
+        "blood": 11.959,
+        "bloodRuns": [
+          13.728,
+          11.959,
+          7.696
+        ]
+      }
+    },
+    {
+      "name": "gfm",
+      "bytes": 559,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 71.175,
+          "cpuUs": 99.453,
+          "wallRuns": [
+            86.341,
+            71.175,
+            67.261
+          ],
+          "cpuRuns": [
+            99.453,
+            110.68,
+            90.258
+          ]
+        },
+        "rust": {
+          "wallUs": 10.994,
+          "cpuUs": 13.346,
+          "wallRuns": [
+            12.543,
+            10.994,
+            10.965
+          ],
+          "cpuRuns": [
+            13.346,
+            15.734,
+            10.974
+          ]
+        },
+        "blood": {
+          "wallUs": 12.653,
+          "cpuUs": 13.479,
+          "wallRuns": [
+            14.387,
+            12.653,
+            12.402
+          ],
+          "cpuRuns": [
+            17.642,
+            13.479,
+            12.399
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 6.983,
+        "rustRuns": [
+          6.266,
+          10.782,
+          6.983
+        ],
+        "blood": 5.584,
+        "bloodRuns": [
+          4.592,
+          8.873,
+          5.584
+        ]
+      }
+    },
+    {
+      "name": "large",
+      "bytes": 2093,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 361.41,
+          "cpuUs": 550,
+          "wallRuns": [
+            361.41,
+            293.731,
+            516.618
+          ],
+          "cpuRuns": [
+            550,
+            392.594,
+            601.688
+          ]
+        },
+        "rust": {
+          "wallUs": 62.398,
+          "cpuUs": 115.164,
+          "wallRuns": [
+            62.398,
+            58.138,
+            104.135
+          ],
+          "cpuRuns": [
+            118.063,
+            64.633,
+            115.164
+          ]
+        },
+        "blood": {
+          "wallUs": 33.058,
+          "cpuUs": 48.521,
+          "wallRuns": [
+            28.51,
+            33.058,
+            58.688
+          ],
+          "cpuRuns": [
+            48.521,
+            38.23,
+            70.887
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 59.428,
+        "rustRuns": [
+          59.428,
+          166.397,
+          43.093
+        ],
+        "blood": 19.502,
+        "bloodRuns": [
+          19.502,
+          63.56,
+          14.648
+        ]
+      }
+    },
+    {
+      "name": "commonmark",
+      "bytes": 44361,
+      "identical": false,
+      "firstDifference": {
+        "offset": 33,
+        "js": "\n→foo→baz→→bim</p>\n<hr />\n<p>&lt;!-- Example 2: ",
+        "blood": "</p>\n<p>→foo→baz→→bim</p>\n<hr />\n<p>&lt;!-- Exam"
+      },
+      "timings": {
+        "js": {
+          "wallUs": 10135.536,
+          "cpuUs": 10851.5,
+          "wallRuns": [
+            9103.355,
+            11628.982,
+            10135.536
+          ],
+          "cpuRuns": [
+            10153,
+            16476,
+            10851.5
+          ]
+        },
+        "rust": {
+          "wallUs": 2012.501,
+          "cpuUs": 2011.75,
+          "wallRuns": [
+            1854.785,
+            2012.501,
+            2273.722
+          ],
+          "cpuRuns": [
+            1914.375,
+            2011.75,
+            2507
+          ]
+        },
+        "blood": {
+          "wallUs": 1233.545,
+          "cpuUs": 1311.188,
+          "wallRuns": [
+            1000.194,
+            1250.343,
+            1233.545
+          ],
+          "cpuRuns": [
+            1059.313,
+            1311.188,
+            1432.125
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 1902.72,
+        "rustRuns": [
+          2039.594,
+          1902.72,
+          1621.99
+        ],
+        "blood": 760.644,
+        "bloodRuns": [
+          897.704,
+          760.644,
+          606.689
+        ]
+      }
+    },
+    {
+      "name": "kitchen-sink",
+      "bytes": 7528,
+      "identical": false,
+      "firstDifference": {
+        "offset": 230,
+        "js": "div data-nizel-block=\"frontmatter\"></div>\n<p>*[H",
+        "blood": "p>::frontmatter\ntitle: Markdown Kitchen Sink\naut"
+      },
+      "timings": {
+        "js": {
+          "wallUs": 1090.363,
+          "cpuUs": 1240.5,
+          "wallRuns": [
+            941.196,
+            1090.363,
+            1121.337
+          ],
+          "cpuRuns": [
+            1005.875,
+            1240.5,
+            1812.375
+          ]
+        },
+        "rust": {
+          "wallUs": 253.303,
+          "cpuUs": 340.719,
+          "wallRuns": [
+            207.699,
+            253.303,
+            303.007
+          ],
+          "cpuRuns": [
+            256.5,
+            380.75,
+            340.719
+          ]
+        },
+        "blood": {
+          "wallUs": 97.071,
+          "cpuUs": 108.18,
+          "wallRuns": [
+            80.091,
+            97.071,
+            101.379
+          ],
+          "cpuRuns": [
+            84.477,
+            108.18,
+            116.156
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 309.556,
+        "rustRuns": [
+          165.823,
+          309.556,
+          355.842
+        ],
+        "blood": 96.047,
+        "bloodRuns": [
+          44.268,
+          105.985,
+          96.047
+        ]
+      }
+    },
+    {
+      "name": "realistic/ai-review",
+      "bytes": 5278,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 605.088,
+          "cpuUs": 931.031,
+          "wallRuns": [
+            478.447,
+            2315.271,
+            605.088
+          ],
+          "cpuRuns": [
+            931.031,
+            2489.625,
+            650.75
+          ]
+        },
+        "rust": {
+          "wallUs": 42.176,
+          "cpuUs": 55.992,
+          "wallRuns": [
+            37.898,
+            140.313,
+            42.176
+          ],
+          "cpuRuns": [
+            55.992,
+            192.953,
+            46.012
+          ]
+        },
+        "blood": {
+          "wallUs": 61.834,
+          "cpuUs": 79.906,
+          "wallRuns": [
+            55.319,
+            218.647,
+            61.834
+          ],
+          "cpuRuns": [
+            79.906,
+            218.547,
+            61.816
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 30.788,
+        "rustRuns": [
+          27.754,
+          30.788,
+          46.998
+        ],
+        "blood": 31.984,
+        "bloodRuns": [
+          29.499,
+          31.984,
+          53.332
+        ]
+      }
+    },
+    {
+      "name": "realistic/nested-lists",
+      "bytes": 29110,
+      "identical": false,
+      "firstDifference": {
+        "offset": 8937,
+        "js": "\n<p>Document the Wasm preview fallback</p>\n<ul>\n",
+        "blood": "Document the Wasm preview fallback\n<ul>\n<li>\n<p>"
+      },
+      "timings": {
+        "js": {
+          "wallUs": 3834.246,
+          "cpuUs": 3875.5,
+          "wallRuns": [
+            3692.579,
+            10207.439,
+            3834.246
+          ],
+          "cpuRuns": [
+            3713.25,
+            10356,
+            3875.5
+          ]
+        },
+        "rust": {
+          "wallUs": 470.084,
+          "cpuUs": 471.344,
+          "wallRuns": [
+            419.661,
+            1272.759,
+            470.084
+          ],
+          "cpuRuns": [
+            420.563,
+            1272.125,
+            471.344
+          ]
+        },
+        "blood": {
+          "wallUs": 382.247,
+          "cpuUs": 382.172,
+          "wallRuns": [
+            328.568,
+            995.234,
+            382.247
+          ],
+          "cpuRuns": [
+            333.5,
+            994.938,
+            382.172
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 388.547,
+        "rustRuns": [
+          437.205,
+          359.262,
+          388.547
+        ],
+        "blood": 185.08,
+        "bloodRuns": [
+          185.08,
+          172.42,
+          199.191
+        ]
+      }
+    },
+    {
+      "name": "realistic/tables",
+      "bytes": 21332,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 2133.059,
+          "cpuUs": 2351.5,
+          "wallRuns": [
+            1918.59,
+            2134.95,
+            2133.059
+          ],
+          "cpuRuns": [
+            2575.75,
+            2351.5,
+            2306.375
+          ]
+        },
+        "rust": {
+          "wallUs": 210.58,
+          "cpuUs": 229.125,
+          "wallRuns": [
+            196.507,
+            223.159,
+            210.58
+          ],
+          "cpuRuns": [
+            228.078,
+            229.125,
+            231.531
+          ]
+        },
+        "blood": {
+          "wallUs": 216.305,
+          "cpuUs": 220.766,
+          "wallRuns": [
+            216.305,
+            210.965,
+            225.959
+          ],
+          "cpuRuns": [
+            220.766,
+            211.469,
+            225.891
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 158.295,
+        "rustRuns": [
+          154.088,
+          158.295,
+          188.343
+        ],
+        "blood": 112.33,
+        "bloodRuns": [
+          109.812,
+          112.33,
+          134.851
+        ]
+      }
+    },
+    {
+      "name": "realistic/readmes",
+      "bytes": 61565,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 8237.873,
+          "cpuUs": 8303,
+          "wallRuns": [
+            8804.475,
+            8237.873,
+            7855.535
+          ],
+          "cpuRuns": [
+            8993.5,
+            8303,
+            7992
+          ]
+        },
+        "rust": {
+          "wallUs": 1965.925,
+          "cpuUs": 1996.25,
+          "wallRuns": [
+            2063.852,
+            1914.017,
+            1965.925
+          ],
+          "cpuRuns": [
+            2058,
+            1996.25,
+            1964.5
+          ]
+        },
+        "blood": {
+          "wallUs": 2209.034,
+          "cpuUs": 2208.375,
+          "wallRuns": [
+            2024.201,
+            2209.034,
+            2409.817
+          ],
+          "cpuRuns": [
+            2023,
+            2208.375,
+            2409.25
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 1270.544,
+        "rustRuns": [
+          318.862,
+          1270.544,
+          1731.743
+        ],
+        "blood": 1694.068,
+        "bloodRuns": [
+          473.586,
+          1694.068,
+          2849.316
+        ]
+      }
+    },
+    {
+      "name": "realistic/tier1-subset",
+      "bytes": 104393,
+      "identical": true,
+      "timings": {
+        "js": {
+          "wallUs": 11386.178,
+          "cpuUs": 12626.5,
+          "wallRuns": [
+            11222.172,
+            14824.01,
+            11386.178
+          ],
+          "cpuRuns": [
+            12047.5,
+            18455.5,
+            12626.5
+          ]
+        },
+        "rust": {
+          "wallUs": 2983.77,
+          "cpuUs": 3168.5,
+          "wallRuns": [
+            2974.309,
+            3122.271,
+            2983.77
+          ],
+          "cpuRuns": [
+            3125.25,
+            3262.25,
+            3168.5
+          ]
+        },
+        "blood": {
+          "wallUs": 3966.579,
+          "cpuUs": 4074.25,
+          "wallRuns": [
+            4270.185,
+            3763.839,
+            3966.579
+          ],
+          "cpuRuns": [
+            4114.5,
+            3793.75,
+            4074.25
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 405.994,
+        "rustRuns": [
+          405.994,
+          1240.359,
+          310.436
+        ],
+        "blood": 1150.269,
+        "bloodRuns": [
+          1150.269,
+          3202.754,
+          909.218
+        ]
+      }
+    },
+    {
+      "name": "realistic/documentation",
+      "bytes": 180983,
+      "identical": false,
+      "firstDifference": {
+        "offset": 51543,
+        "js": "`<a href=\"https://example.com\">label</a>`</li>\n<",
+        "blood": "<code>[label](https://example.com)</code></li>\n<"
+      },
+      "timings": {
+        "js": {
+          "wallUs": 43523.611,
+          "cpuUs": 43327,
+          "wallRuns": [
+            43523.611,
+            57122.316,
+            34093.51
+          ],
+          "cpuRuns": [
+            43327,
+            60970,
+            37546
+          ]
+        },
+        "rust": {
+          "wallUs": 6846.516,
+          "cpuUs": 6842.5,
+          "wallRuns": [
+            6846.516,
+            7847.73,
+            5234.178
+          ],
+          "cpuRuns": [
+            6842.5,
+            7831,
+            5397
+          ]
+        },
+        "blood": {
+          "wallUs": 6703.291,
+          "cpuUs": 7262.25,
+          "wallRuns": [
+            6703.291,
+            7132.868,
+            6444.183
+          ],
+          "cpuRuns": [
+            7262.25,
+            10125,
+            6639
+          ]
+        }
+      },
+      "nativeCpuUs": {
+        "rust": 1609.143,
+        "rustRuns": [
+          1473.23,
+          1609.143,
+          1821.108
+        ],
+        "blood": 1748.253,
+        "bloodRuns": [
+          1623.468,
+          1748.253,
+          2140.769
+        ]
+      }
+    }
+  ]
+}
